@@ -28,6 +28,7 @@ import {
 import { conteudoCanonicoLeitura, horaLeituraInformadaInvalida, MSG_NUTRICAO_SEM_IDEMPOTENCIA } from "../shared/nutricaoIdempotencia";
 import { hojeISODateLocal, normalizarDataCivil, type NutricaoPlanLoteRef } from "../shared/nutricaoPlanejamento";
 import { db as dbPadrao } from "./db";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 import { recusarSeDeadlockEstoque } from "./estoqueConcorrencia";
 import {
   buscarConfirmacaoPorChave,
@@ -641,6 +642,7 @@ export const nutricaoCochoLeiturasStore: LeituraStore = {
     return rows.map(toLeituraRow);
   },
   async insert(row) {
+    await exigirFazendaAtiva(bancoLeituras, row.fazendaId);
     const result = await bancoLeituras.insert(nutricaoCochoLeituras).values({
       userId: row.userId,
       fazendaId: row.fazendaId,

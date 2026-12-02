@@ -5,6 +5,7 @@ import type { PapelConta, SituacaoUsuario } from "./_core/identidadeSessao";
 import type { LinhaPastoCadastro, LinhaUsuarioCadastro } from "./cadastroAnimalAutorizado";
 import type { ConsultaCadastroLote, IoCadastroLote } from "./cadastroLoteAutorizado";
 import { db } from "./db";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 
 type Transacao = MySqlTransaction<any, any, any, any>;
 
@@ -85,6 +86,7 @@ function consulta(tx: Transacao): ConsultaCadastroLote {
       return linha ?? null;
     },
     async inserirLote(row) {
+      await exigirFazendaAtiva(tx, row.fazendaId);
       const result = await tx.insert(lotes).values(row);
       return Number((result as { insertId?: number }[])[0]?.insertId ?? (result as { insertId?: number }).insertId);
     },

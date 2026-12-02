@@ -89,6 +89,7 @@ export const MSG_FIN_CONTA_ABERTURA_TRAVADA = "Saldo ou data de abertura só pod
 export const MSG_FIN_SALDO_INSUFICIENTE = "Saldo insuficiente na conta de origem.";
 export const MSG_FIN_PESSOA_INVALIDA = "Pessoa não encontrada neste cadastro.";
 export const MSG_FIN_FAZENDA_INVALIDA = "Fazenda não encontrada neste cadastro.";
+export const MSG_FIN_FAZENDA_OBRIGATORIA = "Selecione a fazenda.";
 export const MSG_FIN_TITULO_NAO_ENCONTRADO = "Título financeiro não encontrado.";
 export const MSG_FIN_TITULO_CANCELADO = "Título cancelado não aceita esta operação.";
 export const MSG_FIN_TITULO_COM_LIQUIDACAO = "Este título já possui liquidação e não pode ser reestruturado.";

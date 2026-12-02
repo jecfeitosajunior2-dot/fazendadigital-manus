@@ -12,6 +12,7 @@ import {
 } from "../shared/compraComercial";
 import { assertFazendaDoUsuario } from "./manejoContexto";
 import { db } from "./db";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 import { isDatabaseUnavailable } from "./localFallbackStore";
 import {
   MSG_SEM_PERMISSAO_CONFIRMAR_COMPRAS,
@@ -92,6 +93,7 @@ export async function confirmarCompraNaoIdentificados(
         .where(and(eq(fazendas.userId, dono), eq(fazendas.id, input.fazendaId)))
         .limit(1);
       if (!fazenda) toTrpc(MSG_COMPRA_SEM_FAZENDA, "NOT_FOUND");
+      await exigirFazendaAtiva(tx, input.fazendaId);
 
       const [fornecedor] = await tx
         .select({

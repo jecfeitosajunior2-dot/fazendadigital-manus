@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useLocation } from "wouter";
 import { Loader2 } from "lucide-react";
 import AppLayout from "@/components/AppLayout";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 import {
@@ -74,7 +75,8 @@ export function NewLotePage() {
   const [form, setForm] = useState<FormState>(INITIAL);
   const [erros, setErros] = useState<Partial<Record<CampoObrigatorioLote, string>>>({});
 
-  const { data: fazendas = [] } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [] } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
 
   useEffect(() => {
     if (fazendaIdFromRoute) setFazendaId(fazendaIdFromRoute);

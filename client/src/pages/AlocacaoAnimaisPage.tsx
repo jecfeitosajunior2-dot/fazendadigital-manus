@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import AppLayout from "@/components/AppLayout";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 import { FormLabel, FormDatePicker, FormNativeSelect } from "@/components/FormFields";
@@ -44,7 +45,8 @@ export default function AlocacaoAnimaisPage() {
   const [perPage, setPerPage] = useState(10);
 
   const utils = trpc.useUtils();
-  const { data: fazendas = [] } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [] } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
   const fazendaNum = fazendaDestinoId ? Number(fazendaDestinoId) : 0;
   const { data: pastos = [] } = trpc.pastos.listByFazenda.useQuery(
     { fazendaId: fazendaNum },

@@ -58,9 +58,9 @@ describe("payload de importação benfeitorias", () => {
       fazendaId: 150001,
       nome: "Galpão",
       anoConstrucao: 2025,
-      vidaUtil: "30",
+      tipo: "Galpão",
+      estado: "Bom",
       valorEstimado: "150.00",
-      observacoes: "obs teste",
     };
     expect(typeof manualPayload.fazendaId).toBe("number");
     expect(typeof manualPayload.anoConstrucao).toBe("number");

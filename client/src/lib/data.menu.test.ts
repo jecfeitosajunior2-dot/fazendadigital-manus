@@ -84,21 +84,20 @@ describe("menu lateral — Compra e Venda", () => {
 describe("menu lateral — Financeiro", () => {
   it("aponta só para as páginas oficiais do V2", () => {
     expect(childLabels("Financeiro")).toEqual([
-      "Visão Geral",
       "Contas a Receber",
       "Contas a Pagar",
       "Caixa e Bancos",
       "Relatórios",
-      "Pessoas",
     ]);
     expect(childPaths("Financeiro")).toEqual([
-      "/financeiro/visao-geral",
       "/financeiro/contas-a-receber",
       "/financeiro/contas-a-pagar",
       "/financeiro/v2/contas",
       "/financeiro/relatorios",
-      "/financeiro/pessoas",
     ]);
+    expect(childLabels("Financeiro")).not.toContain("Visão Geral");
+    expect(childLabels("Financeiro")).not.toContain("Pessoas");
+    expect(childLabels("Administrativo")).toContain("Parceiros");
     expect(childPaths("Financeiro")).not.toContain("/financeiro/contas");
     expect(childPaths("Financeiro")).not.toContain("/financeiro/movimentacao");
     expect(childPaths("Financeiro")).not.toContain("/financeiro/categorias");

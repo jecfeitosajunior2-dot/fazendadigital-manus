@@ -4,7 +4,7 @@ import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 import AppLayout from "@/components/AppLayout";
 import { ImportarBenfeitoriasModal } from "@/components/ImportarBenfeitoriasModal";
-import { exportListPdf } from "@/lib/exportList";
+import { exportListPdf, exportPdfFilename } from "@/lib/exportList";
 import TableHorizontalScroll from "@/components/TableHorizontalScroll";
 import FazendaOverviewSelect from "@/components/FazendaOverviewSelect";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -21,9 +21,9 @@ import {
   montarLinhaPdfBenfeitoria,
   BENFEITORIA_PDF_HEADERS,
   BENFEITORIA_PDF_COLUMN_ALIGNS,
+  BENFEITORIA_PDF_VALOR_COL_INDEX,
   formatValorListagem,
 } from "@shared/benfeitoriaCampos";
-import { EXPORT_VALOR_COL_INDEX } from "@shared/importacaoBenfeitorias";
 import { parseValorDecimalBanco } from "@shared/parseMoedaBr";
 import { ordenarFazendasPorNome } from "@/lib/fazendasListagem";
 import { cn } from "@/lib/utils";
@@ -44,10 +44,10 @@ type ColAlign = "left" | "right" | "center";
 
 const TABLE_COLUMNS: { key: string; label: string; align: ColAlign; width: string }[] = [
   { key: "nome", label: "Nome", align: "left", width: "28%" },
-  { key: "tipo", label: "Tipo", align: "left", width: "18%" },
+  { key: "tipo", label: "Tipo", align: "center", width: "18%" },
   { key: "anoConstrucao", label: "Ano", align: "center", width: "12%" },
   { key: "estado", label: "Conservação", align: "center", width: "18%" },
-  { key: "valor", label: "Valor", align: "right", width: "14%" },
+  { key: "valor", label: "Valor", align: "center", width: "14%" },
   { key: "acoes", label: "Ações", align: "center", width: "10%" },
 ];
 
@@ -55,11 +55,26 @@ const fonteLista = "'Inter', sans-serif";
 const cabecalhoLista = { fontFamily: fonteLista, fontSize: "12px", fontWeight: 500 };
 const infoLista = { fontFamily: fonteLista, fontSize: "14px", fontWeight: 400 };
 
+const CORES_CONSERVACAO: Record<string, string> = {
+  Bom: "#16A34A",
+  Regular: "#D97706",
+  "Precisa manutenção": "#D97706",
+  Ruim: "#DC2626",
+};
+
 function corConservacao(estado?: string | null) {
-  if (estado === "Bom") return "#16A34A";
-  if (estado === "Regular" || estado === "Precisa manutenção") return "#D97706";
-  if (estado === "Ruim") return "#DC2626";
+  if (estado && CORES_CONSERVACAO[estado]) return CORES_CONSERVACAO[estado];
   return "#6B7280";
+}
+
+function rgbConservacaoPdf(estado: string): [number, number, number] | undefined {
+  const hex = CORES_CONSERVACAO[estado];
+  if (!hex) return undefined;
+  return [
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16),
+  ];
 }
 
 const alignClass: Record<ColAlign, string> = {
@@ -162,7 +177,7 @@ function renderBenfeitoriaCell(b: BenfeitoriaRow, colKey: string) {
       );
     case "tipo":
       return (
-        <td key={colKey} data-col-key={colKey} className="min-w-0 overflow-hidden px-3 py-2 align-middle text-gray-700" style={infoLista} title={b.tipo || ""}>
+        <td key={colKey} data-col-key={colKey} className="min-w-0 overflow-hidden px-3 py-2 align-middle text-center text-gray-700" style={infoLista} title={b.tipo || ""}>
           <span className="block truncate">{b.tipo || "—"}</span>
         </td>
       );
@@ -186,7 +201,7 @@ function renderBenfeitoriaCell(b: BenfeitoriaRow, colKey: string) {
       );
     case "valor":
       return (
-        <td key={colKey} data-col-key={colKey} className="px-3 py-2 align-middle text-right tabular-nums text-gray-700 whitespace-nowrap" style={infoLista}>
+        <td key={colKey} data-col-key={colKey} className="px-3 py-2 align-middle text-center tabular-nums text-gray-700 whitespace-nowrap" style={infoLista}>
           {formatValor(b.valorEstimado)}
         </td>
       );
@@ -209,16 +224,15 @@ export default function BenfeitoriasListPage({ fazendaFixa }: { fazendaFixa?: nu
   const [busca, setBusca] = useState("");
 
   const { data: list = [], isLoading, refetch } = trpc.benfeitorias.list.useQuery();
-  const { data: fazendasData } = trpc.fazendas.list.useQuery();
-  const fazendas = fazendasData ?? [];
-  const utils = trpc.useUtils();
   const deleteMutation = trpc.benfeitorias.delete.useMutation({
     onSuccess: () => {
-      toast.success("Benfeitoria excluída!");
-      utils.benfeitorias.list.invalidate();
+      toast.success("Benfeitoria excluída.");
+      refetch();
     },
-    onError: e => toast.error(e.message),
+    onError: (e) => toast.error(e.message),
   });
+  const { data: fazendasData } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasData ?? [];
 
   const byFazenda = useMemo(() => {
     if (!fazendaFilter) return [];
@@ -248,11 +262,6 @@ export default function BenfeitoriasListPage({ fazendaFixa }: { fazendaFixa?: nu
   const fazendaFilterNome = fazendaFilter
     ? fazendas.find(f => f.id === Number(fazendaFilter))?.nome ?? ""
     : "";
-
-  const buildBenfeitoriasExportTitle = () =>
-    fazendaFilterNome
-      ? `Lista de Benfeitorias - ${fazendaFilterNome}`
-      : "Lista de Benfeitorias";
 
   const handleFazendaChange = (v: string) => {
     setFazendaFilter(v);
@@ -331,9 +340,9 @@ export default function BenfeitoriasListPage({ fazendaFixa }: { fazendaFixa?: nu
       ...detailRows,
       [
         "Valor total",
-        ...empty.slice(0, EXPORT_VALOR_COL_INDEX - 1),
+        ...empty.slice(0, BENFEITORIA_PDF_VALOR_COL_INDEX - 1),
         valorFmt,
-        ...empty.slice(EXPORT_VALOR_COL_INDEX),
+        ...empty.slice(BENFEITORIA_PDF_VALOR_COL_INDEX),
       ],
     ];
   }, [displayed, valorTotalLista]);
@@ -372,11 +381,19 @@ export default function BenfeitoriasListPage({ fazendaFixa }: { fazendaFixa?: nu
 
   const baixarPdf = () => {
     if (!hasFazendaFilter) return;
-    void exportListPdf(buildBenfeitoriasExportTitle(), BENFEITORIA_PDF_HEADERS, exportPdfData, {
+    const titulo = "Lista de Benfeitorias";
+    void exportListPdf(titulo, BENFEITORIA_PDF_HEADERS, exportPdfData, {
       fazendaNome: fazendaFilterNome,
       landscape: true,
       columnAligns: BENFEITORIA_PDF_COLUMN_ALIGNS,
       showRegistrosSubtitle: false,
+      downloadFilename: exportPdfFilename(
+        fazendaFilterNome ? `${titulo} - ${fazendaFilterNome}` : titulo,
+      ),
+      cellTextColor: (coluna, valor) =>
+        coluna === BENFEITORIA_PDF_HEADERS.indexOf("Conservação")
+          ? rgbConservacaoPdf(valor)
+          : undefined,
     });
   };
 
@@ -603,6 +620,8 @@ export default function BenfeitoriasListPage({ fazendaFixa }: { fazendaFixa?: nu
         open={importarOpen}
         onClose={() => setImportarOpen(false)}
         onImportado={() => refetch()}
+        fazendaId={embutida ? fazendaFixa : undefined}
+        fazendaNome={embutida ? fazendas.find(f => f.id === fazendaFixa)?.nome : undefined}
       />
     </Moldura>
   );

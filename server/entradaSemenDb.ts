@@ -14,6 +14,7 @@ import {
 import type { PapelConta, SituacaoUsuario } from "./_core/identidadeSessao";
 import type { LinhaUsuarioCadastro } from "./cadastroAnimalAutorizado";
 import { db } from "./db";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 import {
   EntradaAindaPendente,
   type ConsultaEntradaSemen,
@@ -143,6 +144,7 @@ function consultas(tx: Executor): ConsultaEntradaSemen {
       return linha ? mapear(linha) : null;
     },
     async inserirPartida(row) {
+      await exigirFazendaAtiva(tx, row.fazendaId);
       const result = await tx.insert(semenPartidas).values(row);
       return insertId(result);
     },

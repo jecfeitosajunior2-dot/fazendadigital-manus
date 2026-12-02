@@ -16,6 +16,7 @@ import {
 import type { PapelConta, SituacaoUsuario } from "./_core/identidadeSessao";
 import type { LinhaUsuarioCadastro } from "./cadastroAnimalAutorizado";
 import { db } from "./db";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 import type { AnimalPartoLinha, ConsultaParto, IoParto, RegistroPartoLinha } from "./registrarPartoAutorizado";
 
 type Executor = Pick<typeof db, "select" | "insert" | "update" | "transaction">;
@@ -194,6 +195,7 @@ function consultas(tx: Executor): ConsultaParto {
       ));
     },
     async inserirAnimal(row) {
+      await exigirFazendaAtiva(tx, row.fazendaId);
       const resultado = await tx.insert(animais).values({
         userId: row.userId,
         brinco: row.brinco,

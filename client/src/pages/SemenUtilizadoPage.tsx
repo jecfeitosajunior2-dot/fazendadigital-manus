@@ -40,6 +40,7 @@ import {
   SEMEN_UTILIZADO_PATH,
   semenUtilizadoDetalhePath,
 } from "@/lib/semenRoutes";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
 import { persistRebanhoFazendaId, readPersistedRebanhoFazendaId } from "@shared/animal-filter-types";
@@ -176,7 +177,8 @@ export default function SemenUtilizadoPage() {
   const [, setLocation] = useLocation();
   const detalheKey = isDetalhe ? String(params?.key ?? "").trim() : "";
 
-  const { data: fazendas = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
   const [fazendaId, setFazendaId] = useState("");
   const [fazendaInitDone, setFazendaInitDone] = useState(false);
   const [search, setSearch] = useState("");

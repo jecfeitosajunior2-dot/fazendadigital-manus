@@ -50,6 +50,7 @@ import {
 import { custoMedioFonteTecnica } from "../shared/estoqueCapital";
 import { db as dbPadrao } from "./db";
 import { recusarSeDeadlockEstoque } from "./estoqueConcorrencia";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 import { assertFazendaDoUsuario } from "./manejoContexto";
 import {
   autorizarNutricaoNaTransacao,
@@ -844,6 +845,7 @@ export const nutricaoPlanejamentoStore: NutricaoPlanStore = {
   transaction(fn) {
     return bancoPlan.transaction(async tx => fn({
       async insert(row) {
+        await exigirFazendaAtiva(tx, row.fazendaId);
         const result = await tx.insert(nutricaoPlanejamentos).values(row);
         const id = Number((result as any)[0]?.insertId ?? (result as any).insertId);
         if (!Number.isFinite(id) || id <= 0) {

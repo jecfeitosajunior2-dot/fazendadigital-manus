@@ -37,16 +37,17 @@ import AlocacaoAnimaisPage from "./pages/AlocacaoAnimaisPage";
 import { NewLotePage } from "./pages/LoteFormPage";
 import EditLotePage from "./pages/EditLotePage";
 import { SaudePage } from "./pages/ReproductionManagementPage";
-import { FinanceiroVisaoGeralPage } from "./pages/FinanceiroVisaoGeralPage";
 import { FinanceiroRelatoriosPage } from "./pages/FinanceiroRelatoriosPage";
 import FinancialPeoplePage from "./pages/FinancialPeoplePage";
 import ContasAPagarPage from "./pages/ContasAPagarPage";
 import ContasAPagarDetalhePage from "./pages/ContasAPagarDetalhePage";
 import ContasAReceberPage from "./pages/ContasAReceberPage";
+import ContasAReceberNovaPage from "./pages/ContasAReceberNovaPage";
 import ContasAReceberDetalhePage from "./pages/ContasAReceberDetalhePage";
 import ContasFinanceirasV2Page from "./pages/ContasFinanceirasV2Page";
 import { FINANCEIRO_CONTAS_A_PAGAR_PATH } from "./lib/contasAPagarListagem";
 import { FINANCEIRO_CONTAS_A_RECEBER_PATH } from "./lib/contasAReceberListagem";
+import { FINANCEIRO_CONTAS_A_RECEBER_NOVA_PATH } from "./lib/contasAReceberReceita";
 import { FINANCEIRO_CONTAS_V2_PATH } from "./lib/contasFinanceirasV2";
 import NutricaoVisaoGeralPage from "./pages/NutricaoVisaoGeralPage";
 import NutricaoDietasListPage from "./pages/NutricaoDietasListPage";
@@ -240,15 +241,16 @@ function ProtectedRoutes() {
       <Route path="/compra-venda/vendas" component={SalesPage} />
 
       {/* Financial */}
-      <Route path="/financeiro/visao-geral" component={FinanceiroVisaoGeralPage} />
+      <Route path="/financeiro/visao-geral" component={() => <RedirectTo to={FINANCEIRO_CONTAS_V2_PATH} />} />
       <Route path={`${FINANCEIRO_CONTAS_A_PAGAR_PATH}/:id`} component={ContasAPagarDetalhePage} />
       <Route path={FINANCEIRO_CONTAS_A_PAGAR_PATH} component={ContasAPagarPage} />
+      <Route path={FINANCEIRO_CONTAS_A_RECEBER_NOVA_PATH} component={ContasAReceberNovaPage} />
       <Route path={`${FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id`} component={ContasAReceberDetalhePage} />
       <Route path={FINANCEIRO_CONTAS_A_RECEBER_PATH} component={ContasAReceberPage} />
       <Route path={FINANCEIRO_CONTAS_V2_PATH} component={ContasFinanceirasV2Page} />
       <Route path="/financeiro/contas" component={() => <RedirectTo to={FINANCEIRO_CONTAS_V2_PATH} />} />
       <Route path="/financeiro/movimentacao" component={() => <RedirectTo to={FINANCEIRO_CONTAS_V2_PATH} />} />
-      <Route path="/financeiro/categorias" component={() => <RedirectTo to="/financeiro/visao-geral" />} />
+      <Route path="/financeiro/categorias" component={() => <RedirectTo to={FINANCEIRO_CONTAS_V2_PATH} />} />
       <Route path="/financeiro/pessoas/cadastro" component={FinancialPeoplePage} />
       <Route path="/financeiro/pessoas" component={FinancialPeoplePage} />
       <Route path="/financeiro/relatorios" component={FinanceiroRelatoriosPage} />

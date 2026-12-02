@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import AppLayout from "@/components/AppLayout";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -261,7 +262,8 @@ export default function MaquinaRegistrationPage() {
   const fazendaLocked = !isEdit && Boolean(fazendaIdFromUrl);
   const fazendaReadonly = isEdit || fazendaLocked;
 
-  const { data: fazendas = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
   const { data: maquina, isLoading: loadingMaquina } = trpc.maquinas.get.useQuery(
     { id: maquinaId! },
     { enabled: isEdit, staleTime: 0, refetchOnMount: "always" },

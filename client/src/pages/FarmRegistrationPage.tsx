@@ -144,6 +144,19 @@ type FormState = {
 
 const LISTA_FAZENDAS = "/fazendas/lista-fazendas";
 
+function retornoInterno(search: string): string | null {
+  const bruto = search.startsWith("?") ? search.slice(1) : search;
+  const valor = new URLSearchParams(bruto).get("retorno")?.trim() ?? "";
+  if (!valor.startsWith("/") || valor.startsWith("//")) return null;
+  return valor;
+}
+
+function caminhoComConsulta(retorno: string, chave: string, id: number): string {
+  const url = new URL(retorno, window.location.origin);
+  url.searchParams.set(chave, String(id));
+  return `${url.pathname}${url.search}`;
+}
+
 const emptyForm = (): FormState => ({
   nome: "",
   sigla: "",
@@ -398,6 +411,8 @@ export function FarmRegistrationPage() {
   const utils = trpc.useUtils();
   const fazendaId = parseFazendaId(searchString);
   const isEdit = fazendaId != null;
+  const retorno = retornoInterno(searchString);
+  const destinoSaida = retorno ?? LISTA_FAZENDAS;
 
   const {
     data: fazenda,
@@ -604,9 +619,13 @@ export function FarmRegistrationPage() {
   });
 
   const createMutation = trpc.fazendas.create.useMutation({
-    onSuccess: () => {
+    onSuccess: data => {
       utils.fazendas.list.invalidate();
       toast.success("Fazenda cadastrada com sucesso!");
+      if (retorno && data.id) {
+        setLocation(caminhoComConsulta(retorno, "fazendaId", data.id));
+        return;
+      }
       setLocation(LISTA_FAZENDAS);
     },
     onError: e => toast.error(e.message),
@@ -671,7 +690,7 @@ export function FarmRegistrationPage() {
       });
       if (ok !== true) return;
     }
-    setLocation(LISTA_FAZENDAS);
+    setLocation(destinoSaida);
   };
 
   if (isEdit && (loadingFazenda || fetchingFazenda) && !fazenda) {

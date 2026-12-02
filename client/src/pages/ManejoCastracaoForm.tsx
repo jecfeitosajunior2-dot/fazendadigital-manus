@@ -16,6 +16,7 @@ import {
   FormTextarea,
 } from "@/components/FormFields";
 import { SelectItem } from "@/components/ui/select";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { trpc } from "@/lib/trpc";
 import { resolveAnimalIdFromSelecao } from "@shared/animalAutocomplete";
 import { isMensagemBloqueioBaixa } from "@shared/animalBaixa";
@@ -68,7 +69,8 @@ const metodoOptions = METODOS_CASTRACAO.map(m => ({ value: m.value, label: m.lab
 export function ManejoCastracaoForm() {
   const [, setLocation] = useLocation();
   const utils = trpc.useUtils();
-  const { data: fazendas = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
   const { data: lotes = [] } = trpc.lotes.list.useQuery({ somenteAtivos: true });
 
   const [fazendaId, setFazendaId] = useState("");

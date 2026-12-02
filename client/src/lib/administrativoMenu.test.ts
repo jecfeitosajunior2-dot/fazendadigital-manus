@@ -38,9 +38,15 @@ describe("menu Administrativo", () => {
     expect(filhos("Administrativo").map(item => item.label)).not.toContain("Benfeitorias");
   });
 
-  it("deixa Benfeitorias só em Fazendas e o atalho de acessos só no Administrativo", () => {
-    expect(filhos("Fazendas").map(item => item.label)).toEqual(["Visão Geral", "Benfeitorias"]);
-    expect(filhos("Fazendas").map(item => item.path)).toContain("/fazendas/benfeitorias");
+  it("tira Fazendas da lateral e deixa o cadastro no Administrativo", () => {
+    expect(menuItems.map(item => item.label)).not.toContain("Fazendas");
+    expect(filhos("Administrativo").find(item => item.label === "Fazendas")?.path).toBe("/fazendas/lista-fazendas");
+    const caminhos = menuItems.flatMap(item => [
+      item.path,
+      ...(item.children?.map(filho => filho.path) ?? []),
+    ]);
+    expect(caminhos).not.toContain("/fazendas/visao-geral");
+    expect(caminhos).not.toContain("/fazendas/benfeitorias");
     expect(menuItems.map(item => item.label)).not.toContain("Acessos da conta");
     expect(menuItems.filter(item => item.path === "/conta/acessos")).toHaveLength(0);
   });

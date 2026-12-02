@@ -36,7 +36,6 @@ describe("Fase 5.2A — Relatórios independentes fora de circulação", () => {
       "Painel de Controle",
       "Minha conta",
       "Acesso Rápido",
-      "Fazendas",
       "Rebanho",
       "Insumos",
       "Máquinas",

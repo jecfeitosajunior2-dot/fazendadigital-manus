@@ -69,6 +69,15 @@ export function areaTotalHa(valor: unknown): string {
 }
 
 /** Sem situação gravada, a fazenda segue ativa. Só "inativo" vira Inativa. */
+/** Lançamento novo usa só fazenda ativa. Consulta e relatório recebem a lista inteira. */
+export function fazendaAceitaLancamento(fazenda: { situacao?: string | null }) {
+  return fazenda.situacao !== "inativo";
+}
+
+export function fazendasParaLancamento<T extends { situacao?: string | null }>(lista: readonly T[]): T[] {
+  return lista.filter(fazendaAceitaLancamento);
+}
+
 export function rotuloSituacaoFazenda(situacao?: string | null): "Ativa" | "Inativa" {
   return situacao === "inativo" ? "Inativa" : "Ativa";
 }

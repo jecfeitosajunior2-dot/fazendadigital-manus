@@ -6,6 +6,7 @@ import FazendaOverviewSelect from "@/components/FazendaOverviewSelect";
 import { FD_PRIMARY, FormDatePicker, FormInput, FormLabel, FormSelect, FormTextarea } from "@/components/FormFields";
 import { SelectItem } from "@/components/ui/select";
 import { listaNutricaoComFazenda } from "@/lib/nutricaoRoutes";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { trpc } from "@/lib/trpc";
 import { cn } from "@/lib/utils";
 import {
@@ -49,7 +50,8 @@ export default function NutricaoFornecimentoFormPage() {
   const fazendaNum = Number(fazendaId);
   const loteNum = Number(loteId);
   const fazendaOk = fazendaNum > 0;
-  const { data: fazendas = [] } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [] } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
   const { data: lotes = [] } = trpc.nutricaoPlanejamento.listLotes.useQuery({ fazendaId: fazendaNum }, { enabled: fazendaOk });
   const { data: produtos = [] } = trpc.nutricaoPlanejamento.listProdutos.useQuery({ fazendaId: fazendaNum }, { enabled: fazendaOk });
   const { data: dietas = [] } = trpc.nutricaoPlanejamento.listDietas.useQuery({ fazendaId: fazendaNum }, { enabled: fazendaOk });

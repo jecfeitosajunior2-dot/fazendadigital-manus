@@ -27,6 +27,7 @@ import { criarPersistenciaCompletaCtx } from "./manutencaoCompletaMysql";
 import { criarManutencaoEstoqueTx } from "./manutencaoEstoqueMysql";
 import { ManutencaoEstoqueError, type ManutencaoPecaResolvida } from "./manutencaoEstoque";
 import { MSG_MAQUINA_INATIVA, travarMaquinaNoTx, type SessaoOperacao } from "./maquinasOperacao";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 import { estoque, maquinas } from "../drizzle/schema";
 import { capitalEstaInicializado } from "../shared/estoqueCapital";
 
@@ -531,6 +532,7 @@ export const manutencoesOperacao = {
         if (fazendaId == null) {
           throw new TRPCError({ code: "BAD_REQUEST", message: MSG_MANUT_SEM_FAZENDA_MAQUINA });
         }
+        await exigirFazendaAtiva(tx, fazendaId);
         await pausaTrava();
         const prestador = await prestadorDoTitular(
           tx,

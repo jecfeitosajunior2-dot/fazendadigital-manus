@@ -31,7 +31,7 @@ describe("Painel de Controle — tela", () => {
     expect(page).toContain('setLocation("/financeiro/contas-a-receber")');
     expect(page).toContain('setLocation("/financeiro/contas-a-pagar")');
     expect(page).toContain("FINANCEIRO_CAIXA_OFICIAL_PATH");
-    expect(page).toContain("FINANCEIRO_VISAO_GERAL_PATH");
+    expect(page).not.toContain("FINANCEIRO_VISAO_GERAL_PATH");
     expect(page).toContain('setLocation("/maquinas/manutencao")');
     expect(page).toContain("COMPRA_VENDA_COMPRAS_PATH");
     expect(page).toContain("COMPRA_VENDA_VENDAS_PATH");

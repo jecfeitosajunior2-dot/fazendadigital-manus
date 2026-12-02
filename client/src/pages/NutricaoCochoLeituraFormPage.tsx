@@ -6,6 +6,7 @@ import FazendaOverviewSelect from "@/components/FazendaOverviewSelect";
 import { FD_PRIMARY, FormDatePicker, FormInput, FormLabel, FormSelect, FormTextarea } from "@/components/FormFields";
 import { SelectItem } from "@/components/ui/select";
 import { listaNutricaoComFazenda } from "@/lib/nutricaoRoutes";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { trpc } from "@/lib/trpc";
 import {
   consumoFornCicloJaFechado,
@@ -57,7 +58,8 @@ export default function NutricaoCochoLeituraFormPage() {
   const cochoNum = Number(cochoId);
   const fazendaOk = fazendaNum > 0;
   const vinculoTravado = Boolean(qs.get("fornecimentoId"));
-  const { data: fazendas = [] } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [] } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
   const { data: cochos = [] } = trpc.nutricaoCochos.list.useQuery(
     { fazendaId: fazendaNum, status: "ativo" },
     { enabled: fazendaOk },

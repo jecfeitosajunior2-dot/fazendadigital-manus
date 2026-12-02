@@ -15,6 +15,7 @@ import {
   FormLabel,
   FormTextarea,
 } from "@/components/FormFields";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { trpc } from "@/lib/trpc";
 import { resolveAnimalIdFromSelecao } from "@shared/animalAutocomplete";
 import { isMensagemBloqueioBaixa } from "@shared/animalBaixa";
@@ -72,7 +73,8 @@ export function ManejoDesmamaForm() {
   const [, setLocation] = useLocation();
   const confirm = useConfirm();
   const utils = trpc.useUtils();
-  const { data: fazendas = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
   const { data: lotes = [] } = trpc.lotes.list.useQuery({ somenteAtivos: true });
 
   const [fazendaId, setFazendaId] = useState("");

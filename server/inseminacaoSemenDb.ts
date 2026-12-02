@@ -17,6 +17,7 @@ import {
 import type { PapelConta, SituacaoUsuario } from "./_core/identidadeSessao";
 import type { LinhaUsuarioCadastro } from "./cadastroAnimalAutorizado";
 import { db } from "./db";
+import { exigirFazendaDosAnimais } from "./fazendaSituacao";
 import {
   InseminacaoAindaPendente,
   textoMovimentoInseminacao,
@@ -225,6 +226,7 @@ function consultas(tx: Executor): ConsultaInseminacao {
       return linha ? mapearPartida(linha) : null;
     },
     async inserirReproducao(row) {
+      await exigirFazendaDosAnimais(tx, [row.femeaId]);
       const result = await tx.insert(reproducaoRegistros).values({
         userId: row.userId,
         femeaId: row.femeaId,

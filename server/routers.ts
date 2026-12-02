@@ -167,6 +167,7 @@ import {
   deleteLocalReproducaoRegistro,
   updateLocalFazenda,
   updateLocalPasto,
+  deleteLocalPasto,
   updateLocalMaquina,
   updateLocalAbastecimento,
   updateLocalManutencao,
@@ -343,6 +344,8 @@ import { pessoasOperacao } from "./pessoasOperacao";
 import { brincosOperacao } from "./brincosOperacao";
 import { registrarBrincoPontual } from "./registrarBrincoPontual";
 import { benfeitoriasOperacao } from "./benfeitoriasOperacao";
+import { pastosExclusao } from "./pastosExclusao";
+import { exigirFazendaAtiva, movimentoEstoqueExigeFazendaAtiva } from "./fazendaSituacao";
 import { carregarIdentidade } from "./_core/carregarIdentidade";
 import { precisaTrocarDaConta } from "./senhaContaDb";
 import { identificadorDeLogin } from "./_core/identificadorLogin";
@@ -6808,7 +6811,8 @@ const benfeitoriasUpdateInputFields = {
 
 const benfeitoriasRouter = router({
   gerarModeloPlanilha: protectedProcedure
-    .mutation(async ({ ctx }) => {
+    .input(z.object({ fazendaId: z.number().int().positive().optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
       const ExcelJSModule = await import('exceljs');
       const ExcelJS = (ExcelJSModule as any).default ?? ExcelJSModule;
       const { COLUNAS_IMPORTACAO } = await import('../shared/importacaoBenfeitorias');
@@ -6822,7 +6826,7 @@ const benfeitoriasRouter = router({
       const COR_COL_BG = '2D5A5A';
       const COR_LINHA_ALT = 'F2F7F7';
 
-      const nomesFazendas = await benfeitoriasOperacao.nomesParaModelo(sessaoBenfeitoria(ctx));
+      const nomesFazendas = await benfeitoriasOperacao.nomesParaModelo(sessaoBenfeitoria(ctx), input?.fazendaId);
 
       const ws = wb.addWorksheet('Benfeitorias', {
         properties: { tabColor: { argb: COR_COL_BG } },
@@ -6959,20 +6963,22 @@ const benfeitoriasRouter = router({
 
   delete: protectedProcedure
     .input(z.object({ id: z.number() }))
-    .mutation(({ ctx, input }) => benfeitoriasOperacao.recusarExclusao(sessaoBenfeitoria(ctx), input.id)),
+    .mutation(({ ctx, input }) => benfeitoriasOperacao.excluir(sessaoBenfeitoria(ctx), input.id)),
 
   validarImportacao: protectedProcedure
     .input(z.object({
       linhas: z.array(z.record(z.string(), z.string())),
+      fazendaId: z.number().int().positive().optional(),
     }))
-    .mutation(({ ctx, input }) => benfeitoriasOperacao.validar(sessaoBenfeitoria(ctx), input.linhas)),
+    .mutation(({ ctx, input }) => benfeitoriasOperacao.validar(sessaoBenfeitoria(ctx), input.linhas, input.fazendaId)),
 
   importar: protectedProcedure
     .input(z.object({
       linhas: z.array(z.record(z.string(), z.string())),
       fazendaNomeParaId: z.record(z.string(), z.number()).optional(),
+      fazendaId: z.number().int().positive().optional(),
     }))
-    .mutation(({ ctx, input }) => benfeitoriasOperacao.importar(sessaoBenfeitoria(ctx), input.linhas)),
+    .mutation(({ ctx, input }) => benfeitoriasOperacao.importar(sessaoBenfeitoria(ctx), input.linhas, input.fazendaId)),
 });
 // ─── ESTOQUE ROUTER ───────────────────────────────────────────────────────────
 
@@ -7570,6 +7576,9 @@ const estoqueRouter = router({
           }
           if (item.situacao === "inativo") {
             throw new TRPCError({ code: "BAD_REQUEST", message: MSG_PRODUTO_INATIVO });
+          }
+          if (movimentoEstoqueExigeFazendaAtiva(input.tipo, qty)) {
+            await exigirFazendaAtiva(tx, input.fazendaId);
           }
           const hash = hashConteudoMovimento(conteudo(acesso.titularUserId));
           const achada = linhaChave(await tx.execute(sql`
@@ -9337,13 +9346,16 @@ const pastosRouter = router({
       }
     }),
 
+  deleteCheck: protectedProcedure
+    .input(z.object({ id: z.number() }))
+    .query(({ ctx, input }) => pastosExclusao.conferir(sessaoFazenda(ctx), input.id)),
+
   delete: protectedProcedure
     .input(z.object({ id: z.number() }))
-    .mutation(async () => {
-      throw new TRPCError({
-        code: "PRECONDITION_FAILED",
-        message: "A exclusão de pastos está temporariamente indisponível para preservar os vínculos com lotes, animais e históricos.",
-      });
+    .mutation(async ({ ctx, input }) => {
+      const resultado = await pastosExclusao.excluir(sessaoFazenda(ctx), input.id);
+      await espelharPastoDepoisDoCommit(() => deleteLocalPasto(resultado.titular, input.id));
+      return { success: true as const };
     }),
 
   importarCoordenadas: protectedProcedure
@@ -9928,6 +9940,7 @@ function adaptadorCriacaoPasto(tx: Parameters<Parameters<typeof db.transaction>[
       return { id: Number(row.id), userId: Number(row.userId) };
     },
     async inserirPasto(valores) {
+      await exigirFazendaAtiva(tx, valores.fazendaId);
       const result = await tx.insert(pastos).values(valores);
       const id = Number((result as { insertId?: number }[])?.[0]?.insertId ?? (result as { insertId?: number }).insertId);
       if (!Number.isFinite(id) || id <= 0) throw new Error("Pasto sem identificador.");

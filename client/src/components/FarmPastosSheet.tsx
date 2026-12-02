@@ -91,9 +91,24 @@ export function FarmPastosSheet({
   });
 
   const deleteMutation = trpc.pastos.delete.useMutation({
-    onSuccess: () => { toast.success("Pasto removido!"); invalidate(); },
+    onSuccess: () => { toast.success("Subdivisão excluída!"); invalidate(); },
     onError: e => toast.error(e.message),
   });
+
+  const pedirExclusao = async (pasto: { id: number; nome: string }) => {
+    try {
+      const check = await utils.pastos.deleteCheck.fetch({ id: pasto.id });
+      if (!check.canDelete) {
+        toast.error(`A subdivisão "${pasto.nome}" não pode ser excluída.`);
+        return;
+      }
+      if (confirm(`A subdivisão "${pasto.nome}" será excluída.`)) {
+        deleteMutation.mutate({ id: pasto.id });
+      }
+    } catch (erro) {
+      toast.error(erro instanceof Error ? erro.message : "A subdivisão não será excluída.");
+    }
+  };
 
   const areaPastos = pastosList.reduce((s, p) => s + parseFloat(String(p.area || "0")), 0);
   const areaFazenda = parseFloat(String(fazenda?.area || "0"));
@@ -293,7 +308,7 @@ export function FarmPastosSheet({
                       </button>
                       <button
                         type="button"
-                        onClick={() => { if (confirm("Remover este pasto?")) deleteMutation.mutate({ id: p.id }); }}
+                        onClick={() => { void pedirExclusao(p); }}
                         className="p-1 rounded hover:bg-red-50 text-red-400"
                       >
                         <span className="material-icons text-[14px]">delete</span>

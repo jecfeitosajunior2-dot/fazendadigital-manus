@@ -12,6 +12,7 @@ import {
 } from "../drizzle/schema";
 import { produtoControlaSaldo } from "../shared/estoqueControle";
 import { recusarSeDeadlockEstoque } from "./estoqueConcorrencia";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 import {
   alocarCustoBatidaNoFornecimento,
   batidaDisponivelParaDistribuicao,
@@ -775,6 +776,7 @@ export const nutricaoBatidasStore: BatidaStore = {
   transaction(fn) {
     return bancoBatidas.transaction(async tx => fn({
       async insertBatida(row) {
+        await exigirFazendaAtiva(tx, row.fazendaId);
         const result = await tx.insert(nutricaoBatidas).values({
           userId: row.userId,
           fazendaId: row.fazendaId,

@@ -15,6 +15,7 @@ import {
 } from "../drizzle/schema";
 import { produtoControlaSaldo } from "../shared/estoqueControle";
 import { recusarSeDeadlockEstoque } from "./estoqueConcorrencia";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 import {
   calcularPreviewFornecimento,
   MSG_FORN_BATIDA_SALDO,
@@ -1020,6 +1021,7 @@ export const nutricaoFornecimentosStore: FornStore = {
   transaction(fn) {
     return bancoFornecimentos.transaction(async tx => fn({
       async insertFornecimento(row) {
+        await exigirFazendaAtiva(tx, row.fazendaId);
         const result = await tx.insert(nutricaoFornecimentos).values({
           userId: row.userId,
           fazendaId: row.fazendaId,

@@ -1,11 +1,12 @@
 import { and, eq, or, isNull } from "drizzle-orm";
 import { animais, fazendas, lotes, pastos, saudeRegistros, reproducaoRegistros, usuarioFazendas, usuarioPermissoes, users, animalBaixas } from "../drizzle/schema";
 import { db } from "./db";
+import { exigirFazendaDosAnimais } from "./fazendaSituacao";
 import type { LinhaUsuarioCadastro } from "./cadastroAnimalAutorizado";
 import type { PapelConta, SituacaoUsuario } from "./_core/identidadeSessao";
 import type { ConsultaManejo, IoManejo } from "./registrarManejoAutorizado";
 
-type Executor = Pick<typeof db, "select" | "insert" | "update" | "transaction">;
+type Executor = Pick<typeof db, "select" | "insert" | "update" | "transaction" | "execute">;
 
 function dataTexto(valor: unknown): string | null {
   if (valor == null || valor === "") return null;
@@ -140,6 +141,7 @@ function consultas(tx: Executor): ConsultaManejo {
       ));
     },
     async inserirSaude(row) {
+      await exigirFazendaDosAnimais(tx, [row.animalId]);
       const result = await tx.insert(saudeRegistros).values({
         userId: row.userId,
         animalId: row.animalId,
@@ -154,6 +156,7 @@ function consultas(tx: Executor): ConsultaManejo {
       return insertId(result);
     },
     async marcarCastrado(id, titularUserId) {
+      await exigirFazendaDosAnimais(tx, [id]);
       const result = await tx.update(animais).set({ castrado: true }).where(and(
         eq(animais.id, id),
         eq(animais.userId, titularUserId),
@@ -163,6 +166,7 @@ function consultas(tx: Executor): ConsultaManejo {
       return afetou(result);
     },
     async inserirReproducao(row) {
+      await exigirFazendaDosAnimais(tx, [row.femeaId]);
       const result = await tx.insert(reproducaoRegistros).values({
         userId: row.userId,
         femeaId: row.femeaId,

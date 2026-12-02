@@ -4,10 +4,9 @@
 
 export const BENFEITORIA_TABELA_COLUNAS = [
   { key: "nome", label: "Nome", align: "left" as const },
-  { key: "tipo", label: "Tipo", align: "left" as const },
-  { key: "anoConstrucao", label: "Ano de Construção", align: "center" as const },
-  { key: "vidaUtil", label: "Vida Útil", align: "center" as const },
-  { key: "estado", label: "Estado", align: "center" as const },
+  { key: "tipo", label: "Tipo", align: "center" as const },
+  { key: "anoConstrucao", label: "Ano", align: "center" as const },
+  { key: "estado", label: "Conservação", align: "center" as const },
   { key: "valor", label: "Valor", align: "center" as const },
 ] as const;
 
@@ -15,7 +14,7 @@ export const BENFEITORIA_TABELA_COLUNAS = [
 export const BENFEITORIA_RELATORIO_COLUNAS = [...BENFEITORIA_TABELA_COLUNAS] as const;
 
 export const BENFEITORIA_PDF_HEADERS = BENFEITORIA_RELATORIO_COLUNAS.map(c => c.label);
-export const BENFEITORIA_PDF_COLUMN_ALIGNS = BENFEITORIA_RELATORIO_COLUNAS.map(() => "center" as const);
+export const BENFEITORIA_PDF_COLUMN_ALIGNS = BENFEITORIA_RELATORIO_COLUNAS.map(c => c.align);
 export const BENFEITORIA_PDF_VALOR_COL_INDEX = BENFEITORIA_RELATORIO_COLUNAS.findIndex(c => c.key === "valor");
 
 /** Colunas da planilha Excel (valor alinhado à direita). */
@@ -93,7 +92,7 @@ function celulaRelatorio(val: string | null | undefined): string {
   return val?.trim() ? val.trim() : "—";
 }
 
-/** Linha do relatório PDF — mesma apresentação da lista na tela. */
+/** Linha do PDF na ordem da tabela: Nome, Tipo, Ano, Conservação, Valor. */
 export function montarLinhaPdfBenfeitoria(
   row: BenfeitoriaExportRowInput,
   parseValor: (val: string | number | null | undefined) => number | null,
@@ -102,7 +101,6 @@ export function montarLinhaPdfBenfeitoria(
     row.nome,
     celulaRelatorio(row.tipo),
     row.anoConstrucao != null ? String(row.anoConstrucao) : "—",
-    formatVidaUtilListagem(row.vidaUtil),
     celulaRelatorio(row.estado),
     formatValorListagem(row.valorEstimado, parseValor),
   ];

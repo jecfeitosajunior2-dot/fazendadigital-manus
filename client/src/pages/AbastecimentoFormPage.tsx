@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import AppLayout from "@/components/AppLayout";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -275,7 +276,8 @@ export default function AbastecimentoFormPage() {
   const maquinaIdNum = Number(form.maquinaId) || undefined;
 
   const { data: maquinas = [] } = trpc.maquinas.list.useQuery();
-  const { data: fazendas = [] } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [] } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
 
   const maquinasOperacionais = useMemo(() => {
     const fazendaFiltro = form.fazendaMaquinaId || fazendaIdParam || "";

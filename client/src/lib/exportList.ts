@@ -43,7 +43,7 @@ function exportFilename(base: string) {
   return `${base}_${carimbo}.xlsx`;
 }
 
-function exportPdfFilename(title: string) {
+export function exportPdfFilename(title: string) {
   const base = title
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -116,6 +116,8 @@ export type ExportPdfOptions = {
   rowMeta?: ExportSpreadsheetRowMeta[];
   /** Nome final do arquivo, sem carimbo de data/hora. */
   downloadFilename?: string;
+  /** Cor do texto de uma célula do corpo. Sem retorno, fica a cor padrão da tabela. */
+  cellTextColor?: (coluna: number, valor: string) => [number, number, number] | undefined;
 };
 
 function buildPdfReportSubtitleLines(
@@ -563,7 +565,7 @@ export async function exportListPdf(
     );
 
     const isTotaisRow = (row: ExportRow) =>
-      /^(totais\b|valor total em estoque\b)/i.test(String(row[0] ?? "").trim());
+      /^(totais\b|valor total\b)/i.test(String(row[0] ?? "").trim());
     const detailRowsCount = rows.filter(r => !isTotaisRow(r)).length;
 
     const doc = new jsPDF({
@@ -660,9 +662,17 @@ export async function exportListPdf(
           hookData.cell.styles.fillColor = [238, 241, 242];
           return;
         }
-        if (!isTotaisRow(raw)) return;
-        hookData.cell.styles.fontStyle = "bold";
-        hookData.cell.styles.fillColor = [243, 244, 246];
+        if (isTotaisRow(raw)) {
+          hookData.cell.styles.fontStyle = "bold";
+          const rotulo = String(raw[0] ?? "").trim();
+          if (!/^valor total$/i.test(rotulo)) {
+            hookData.cell.styles.fillColor = [243, 244, 246];
+          }
+        }
+        const bruto = hookData.cell.raw;
+        const texto = Array.isArray(bruto) ? bruto.join(" ") : String(bruto ?? "");
+        const cor = options?.cellTextColor?.(hookData.column.index, texto.trim());
+        if (cor) hookData.cell.styles.textColor = cor;
       },
       didDrawPage: drawHeaderFooter,
     });

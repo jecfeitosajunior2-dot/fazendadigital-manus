@@ -14,6 +14,7 @@ import {
   validarCochoInput,
 } from "../shared/nutricaoCochos";
 import { db as dbPadrao } from "./db";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 import { assertFazendaDoUsuario } from "./manejoContexto";
 import { recusarSeDeadlockEstoque } from "./estoqueConcorrencia";
 import {
@@ -386,6 +387,7 @@ export const nutricaoCochosStore: CochosStore = {
     return rows.some(r => r.id !== exceptId && (r.codigo ?? "").trim().toLowerCase() === alvo);
   },
   async insert(row) {
+    await exigirFazendaAtiva(bancoCochos, row.fazendaId);
     const result = await bancoCochos.insert(nutricaoCochos).values(row);
     const id = Number((result as any)[0]?.insertId ?? (result as any).insertId);
     if (!Number.isFinite(id) || id <= 0) {

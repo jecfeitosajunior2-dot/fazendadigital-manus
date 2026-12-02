@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  MSG_FIN_FAZENDA_OBRIGATORIA,
   MSG_FIN_PARCELAS_SOMA,
   MSG_FIN_PESSOA_INVALIDA,
   MSG_FIN_VALOR_POSITIVO,
@@ -13,16 +14,20 @@ import {
   MSG_RECEITA_PAGADOR,
   MSG_RECEITA_SEM_CAIXA,
   aplicarModalidadeReceita,
+  caminhoNovaFazendaReceita,
   caminhoNovaPessoaReceita,
+  completarReceitaComRetorno,
+  rascunhoReceitaGuardado,
   pagadoresAtivosReceita,
   rascunhoReceitaVazio,
   validarReceitaManual,
 } from "./contasAReceberReceita";
 import { FINANCEIRO_CONTAS_A_RECEBER_PATH } from "./contasAReceberListagem";
-import { FINANCEIRO_PESSOAS_PATH } from "./pessoasListagem";
+import { FINANCEIRO_PESSOAS_CADASTRO_PATH } from "./pessoasListagem";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const page = readFileSync(resolve(here, "../pages/ContasAReceberPage.tsx"), "utf8");
+const cadastro = readFileSync(resolve(here, "../pages/ContasAReceberNovaPage.tsx"), "utf8");
 const detalhe = readFileSync(resolve(here, "../pages/ContasAReceberDetalhePage.tsx"), "utf8");
 const nucleo = readFileSync(resolve(here, "../../../server/financeiroNucleo.ts"), "utf8");
 
@@ -37,6 +42,7 @@ function rascunhoValido() {
   return {
     ...rascunhoReceitaVazio("2026-03-01"),
     pessoaId: "4",
+    fazendaOrigemId: "3",
     descricao: "Aluguel do pasto",
     valorOriginal: "3000,00",
     dataCompetencia: "2026-03-01",
@@ -61,7 +67,7 @@ describe("contasAReceberReceita — cadastro manual", () => {
         dataCompetencia: "2026-03-01",
         valorOriginal: 3000,
         observacoes: null,
-        fazendaOrigemId: null,
+        fazendaOrigemId: 3,
         parcelas: [{ numero: 1, vencimento: "2026-03-31", valorOriginal: 3000 }],
       },
     });
@@ -84,6 +90,11 @@ describe("contasAReceberReceita — cadastro manual", () => {
       pagadores,
       fazendas,
     })).toMatchObject({ erros: { pessoaId: MSG_FIN_PESSOA_INVALIDA } });
+    expect(validarReceitaManual({
+      rascunho: { ...rascunhoValido(), fazendaOrigemId: "" },
+      pagadores,
+      fazendas,
+    })).toMatchObject({ erros: { fazendaOrigemId: MSG_FIN_FAZENDA_OBRIGATORIA } });
     expect(validarReceitaManual({
       rascunho: { ...rascunhoValido(), pessoaId: "" },
       pagadores,
@@ -122,19 +133,47 @@ describe("contasAReceberReceita — cadastro manual", () => {
     expect(depois.ok).toBe(true);
     if (depois.ok) expect(depois.payload.parcelas).toBeUndefined();
     expect(pagadoresAtivosReceita(pagadores).map(p => p.id)).toEqual([4, 5]);
-    expect(caminhoNovaPessoaReceita()).toContain(FINANCEIRO_PESSOAS_PATH);
+    expect(caminhoNovaPessoaReceita()).toContain(FINANCEIRO_PESSOAS_CADASTRO_PATH);
     expect(caminhoNovaPessoaReceita()).toContain(encodeURIComponent(FINANCEIRO_CONTAS_A_RECEBER_PATH));
+    expect(caminhoNovaFazendaReceita()).toContain("/fazendas/cadastro?retorno=");
+    expect(caminhoNovaFazendaReceita()).toContain(encodeURIComponent(FINANCEIRO_CONTAS_A_RECEBER_PATH));
+    const guardado = rascunhoReceitaGuardado(JSON.stringify(rascunhoValido()));
+    expect(guardado?.pessoaId).toBe("4");
+    expect(rascunhoReceitaGuardado("{")).toBeNull();
+    expect(completarReceitaComRetorno(rascunhoValido(), { fazendaId: "9" })).toMatchObject({
+      pessoaId: "4",
+      fazendaOrigemId: "9",
+    });
   });
 
-  it("a lista cadastra pelo V2 e o detalhe continua recebendo e estornando", () => {
-    expect(page).toContain("titulosCreateManual");
-    expect(page).toContain("idempotencyKey");
-    expect(page).toContain("novaChaveIdempotenciaTituloManual");
-    expect(page).toContain("Nova receita");
-    expect(page).toContain("MSG_RECEITA_SEM_CAIXA");
-    expect(page).toContain("rotuloOrigemTitulo");
+  it("a página de cadastro grava pelo V2 e o detalhe continua recebendo e estornando", () => {
+    expect(cadastro).toContain("titulosCreateManual");
+    expect(cadastro).toContain("idempotencyKey");
+    expect(cadastro).toContain("novaChaveIdempotenciaTituloManual");
+    expect(cadastro).toContain("Cadastrar Receita");
+    expect(cadastro).toContain("Informações do lançamento");
+    expect(cadastro).toContain('label="Fazenda"');
+    expect(cadastro).not.toContain("Fazenda (opcional)");
+    expect(cadastro).not.toContain("Sem fazenda");
+    expect(cadastro).toContain('label="Cliente"');
+    expect(cadastro).toContain("guardarRascunhoReceita");
+    expect(cadastro).toContain("Cadastrar parceiro");
+    expect(cadastro).not.toContain("Cadastrar pessoa");
+    expect(cadastro).toContain("Cadastrar fazenda");
+    expect(cadastro).toContain("Nenhum cadastro com esse nome.");
+    expect(cadastro).toContain("FormDatePicker");
+    expect(cadastro).toContain("minmax(0,1fr)_minmax(0,1fr)_180px");
+    expect(cadastro).not.toContain('type="date"');
+    expect(cadastro).toContain("Condição de pagamento");
+    expect(cadastro.indexOf("Informações do lançamento")).toBeLessThan(cadastro.indexOf("Condição de pagamento"));
+    expect(cadastro).toContain('h2 className="text-[#4ECDC4]"');
+    expect(cadastro).not.toContain("MSG_RECEITA_SEM_CAIXA");
+    expect(cadastro).toContain("Voltar");
+    expect(page).toContain("caminhoNovaReceita");
+    expect(page).toContain("Resumo do Lançamento");
+    expect(page).not.toContain("titulosCreateManual");
     expect(page).not.toContain("liquidacaoReceber");
-    expect(page).not.toContain("trpc.financeiro.");
+    expect(cadastro).not.toContain("trpc.financeiro.");
     expect(detalhe).toContain("liquidacaoReceber");
     expect(detalhe).toContain("liquidacaoEstornar");
     expect(detalhe).toContain("titulosDefinirParcelas");

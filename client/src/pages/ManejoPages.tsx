@@ -121,6 +121,7 @@ import {
   formCheckboxCls,
 } from "@/components/FormFields";
 import FazendaOverviewSelect from "@/components/FazendaOverviewSelect";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { At05RfidReaderControl } from "@/components/At05RfidReaderControl";
 import {
   BrincoNumpadField,
@@ -684,7 +685,8 @@ function montarDosagemSanitaria(valorRaw: string, unidadeRaw: string): {
 /** Manejo pontual — Pesagem (mesmo padrão visual da Identificação). */
 function ManejoPesagemForm() {
   const [, setLocation] = useLocation();
-  const { data: fazendas = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
 
   const [fazendaId, setFazendaId] = useState("");
   const [fazendaInitDone, setFazendaInitDone] = useState(false);
@@ -986,7 +988,8 @@ function ManejoPesagemForm() {
 /** Manejo pontual — Sanitário (mesmo padrão visual de Identificação/Pesagem). */
 function ManejoSanitarioForm() {
   const [, setLocation] = useLocation();
-  const { data: fazendas = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
 
   const [fazendaId, setFazendaId] = useState("");
   const [fazendaInitDone, setFazendaInitDone] = useState(false);
@@ -1777,7 +1780,8 @@ function sexoCriaFormParaCadastro(sexo: CriaPartoSexo): string {
 
 function ManejoReprodutivoForm() {
   const [, setLocation] = useLocation();
-  const { data: fazendas = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
 
   const [fazendaId, setFazendaId] = useState("");
   const [fazendaInitDone, setFazendaInitDone] = useState(false);
@@ -3668,7 +3672,8 @@ function ManejoReprodutivoForm() {
 /** Manejo pontual — Identificação sem bastão (RFID digitado). */
 function ManejoBrincoEletronicoForm() {
   const [, setLocation] = useLocation();
-  const { data: fazendas = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
 
   const [fazendaId, setFazendaId] = useState("");
   const [fazendaInitDone, setFazendaInitDone] = useState(false);
@@ -4111,7 +4116,8 @@ export function ManejoSessaoPage() {
   const [, setLocation] = useLocation();
   const confirm = useConfirm();
   const trpcUtils = trpc.useUtils();
-  const { data: fazendas = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
   const { data: lotes = [] } = trpc.lotes.list.useQuery({ somenteAtivos: true });
 
   const [fase, setFase] = useState<SessaoFase>("hub");

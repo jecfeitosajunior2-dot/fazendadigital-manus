@@ -13,7 +13,6 @@ import { FINANCEIRO_CONTAS_V2_PATH } from "./contasFinanceirasV2";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const app = readFileSync(resolve(here, "../App.tsx"), "utf8");
-const visao = readFileSync(resolve(here, "../pages/FinanceiroVisaoGeralPage.tsx"), "utf8");
 const dashboard = readFileSync(resolve(here, "../pages/DashboardPage.tsx"), "utf8");
 const reports = readFileSync(resolve(here, "../pages/ReportsManagementPage.tsx"), "utf8");
 const nucleo = readFileSync(resolve(here, "../../../server/financeiroNucleo.ts"), "utf8");
@@ -37,16 +36,14 @@ describe("Fase 4.1 — unificação do Financeiro no V2", () => {
   });
 
   it("páginas operacionais do legado não ficam acessíveis", () => {
-    expect(app).toContain("FinanceiroVisaoGeralPage");
+    expect(app).not.toContain("FinanceiroVisaoGeralPage");
+    expect(app).toContain('path="/financeiro/visao-geral"');
+    expect(app).toContain("RedirectTo to={FINANCEIRO_CONTAS_V2_PATH}");
     expect(app).not.toContain("FinancialManagementPage");
     for (const rota of FINANCEIRO_ROTAS_LEGADO_OPERACIONAIS) {
       expect(app).toContain(`path="${rota}"`);
       expect(app).toContain("RedirectTo");
     }
-    expect(app).toContain("RedirectTo to={FINANCEIRO_CONTAS_V2_PATH}");
-    expect(visao).not.toContain("trpc.financeiro.");
-    expect(visao).not.toContain("listContas");
-    expect(visao).not.toContain("createMovimentacao");
   });
 
   it("o módulo Relatórios independente não tem rota pública", () => {
@@ -77,7 +74,7 @@ describe("Fase 4.1 — unificação do Financeiro no V2", () => {
     expect(dashboard).not.toContain("trpc.financeiro.listMovimentacoes");
     expect(dashboard).not.toContain("trpc.financeiro.summary");
     expect(dashboard).toContain("FINANCEIRO_CAIXA_OFICIAL_PATH");
-    expect(visao).toContain("FINANCEIRO_MENU_OFICIAL");
+    expect(dashboard).not.toContain("FINANCEIRO_VISAO_GERAL_PATH");
   });
 
   it("o código histórico do legado e o núcleo V2 permanecem", () => {

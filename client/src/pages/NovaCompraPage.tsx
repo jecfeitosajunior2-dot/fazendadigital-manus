@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import AppLayout from "@/components/AppLayout";
 import { useConfirm } from "@/components/ConfirmDialog";
 import FazendaOverviewSelect from "@/components/FazendaOverviewSelect";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import {
   FD_PRIMARY,
   FormDatePicker,
@@ -73,7 +74,8 @@ export default function NovaCompraPage() {
   const [, setLocation] = useLocation();
   const confirm = useConfirm();
   const utils = trpc.useUtils();
-  const { data: fazendas = [] } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [] } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
   const { data: fornecedores = [] } = trpc.pessoas.list.useQuery({ tipo: "fornecedor" });
 
   const fazendaInicial = useMemo(() => {

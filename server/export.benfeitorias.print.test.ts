@@ -214,15 +214,14 @@ describe("Exportação de benfeitorias — planilha formatada", () => {
       },
       parseValorDecimalBanco,
     );
-    expect(linha.slice(0, 5)).toEqual(["Curral", "Curral", "2025", "15 anos", "Bom"]);
-    expect(linha[5].replace(/\u00A0/g, " ")).toBe("R$ 100,00");
-    expect(linha).toHaveLength(6);
+    expect(linha.slice(0, 4)).toEqual(["Curral", "Curral", "2025", "Bom"]);
+    expect(linha[4].replace(/\u00A0/g, " ")).toBe("R$ 100,00");
+    expect(linha).toHaveLength(5);
     expect(BENFEITORIA_PDF_HEADERS).toEqual([
       "Nome",
       "Tipo",
-      "Ano de Construção",
-      "Vida Útil",
-      "Estado",
+      "Ano",
+      "Conservação",
       "Valor",
     ]);
   });

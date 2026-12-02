@@ -19,6 +19,7 @@ import {
   NovoLoteRapidoTrigger,
 } from "@/components/lotes/NovoLoteRapidoDialog";
 import { SelectItem } from "@/components/ui/select";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { trpc } from "@/lib/trpc";
 import { resolveAnimalIdFromSelecao } from "@shared/animalAutocomplete";
 import { isMensagemBloqueioBaixa } from "@shared/animalBaixa";
@@ -81,7 +82,8 @@ export function ManejoTrocaLoteForm() {
   }, [search]);
 
   const utils = trpc.useUtils();
-  const { data: fazendas = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
   const { data: lotes = [], isLoading: lotesLoading } = trpc.lotes.list.useQuery({
     somenteAtivos: true,
   });

@@ -15,12 +15,14 @@ import {
   clienteDaLinha,
   contasAReceberDetalhePath,
   contasAReceberListagemPath,
+  contasAReceberVoltarPath,
   detalhesDoUsuarioAutenticado,
   filtrarLinhasContasAReceber,
   filtrosContasAReceberDaQuery,
   filtrosContasAReceberTodasDatas,
   filtrosContasAReceberVazios,
   idsTitulosAReceber,
+  linhaCabeNoFiltroVencimento,
   linhaVencida,
   linhasDaListagemAReceber,
   listagemAReceberNaoUsaRotaAPagar,
@@ -251,7 +253,8 @@ describe("contasAReceberListagem — filtros, isolamento e navegação", () => {
     expect(filtrarLinhasContasAReceber(venda, todas({ pesquisa: "Venda 123" }), HOJE).map(l => l.tituloId)).toEqual([40]);
     expect(filtrarLinhasContasAReceber(venda, todas({ pesquisa: "venda de animais" }), HOJE).map(l => l.tituloId)).toEqual([40]);
     expect(filtrarLinhasContasAReceber(linhas, todas({ pesquisa: "Venda 123" }), HOJE)).toEqual([]);
-    expect(page).toContain("textoListagemOrigemVendaAnimais");
+    expect(page).not.toContain("textoListagemOrigemVendaAnimais");
+    expect(page).toContain("Resumo do Lançamento");
     expect(opcoesClienteContasAReceber(linhas).map(o => o.label)).toEqual(["Frigorífico Norte", "Laticínio Sul"]);
     expect(opcoesSituacaoContasAReceber()).toEqual([
       { value: FILTRO_ATIVOS, label: "Ativas" },
@@ -314,6 +317,19 @@ describe("contasAReceberListagem — filtros, isolamento e navegação", () => {
       tipo: "sem_vencimento",
     });
     expect(filtrosContasAReceberDaQuery(`mes=${PERIODO_TODAS}`, HOJE).periodo).toEqual({ tipo: "todas" });
+    expect(linhaCabeNoFiltroVencimento(HOJE, { modo: "hoje" }, HOJE)).toBe(true);
+    expect(linhaCabeNoFiltroVencimento("2026-10-21", { modo: "hoje" }, HOJE)).toBe(false);
+    expect(linhaCabeNoFiltroVencimento("2026-10-21", { modo: "mes", anoMes: "2026-10" }, HOJE)).toBe(true);
+    expect(linhaCabeNoFiltroVencimento("2026-11-01", { modo: "ano", ano: "2026" }, HOJE)).toBe(true);
+    expect(linhaCabeNoFiltroVencimento("2026-10-15", { modo: "personalizado", de: "2026-10-10", ate: "2026-10-20" }, HOJE)).toBe(true);
+    expect(linhaCabeNoFiltroVencimento("2026-10-21", { modo: "personalizado", de: "2026-10-10", ate: "2026-10-20" }, HOJE)).toBe(false);
+    expect(linhaCabeNoFiltroVencimento(null, { modo: "todas" }, HOJE)).toBe(true);
+    expect(linhaCabeNoFiltroVencimento(null, { modo: "mes", anoMes: "2026-10" }, HOJE)).toBe(false);
+    expect(linhaCabeNoFiltroVencimento(null, { modo: "hoje" }, HOJE)).toBe(false);
+    expect(contasAReceberVoltarPath("venc=hoje&q=bezerros", HOJE)).toContain("venc=hoje");
+    expect(contasAReceberVoltarPath("venc=hoje&q=bezerros", HOJE)).not.toContain("mes=");
+    expect(contasAReceberVoltarPath("venc=2026-10&q=bezerros", HOJE)).toContain("venc=2026-10");
+    expect(contasAReceberVoltarPath("venc=2026-10&q=bezerros", HOJE)).not.toContain("mes=");
     expect(page).toContain("contasAReceberDetalhePath");
     expect(page).toContain("abrirDetalhe");
     expect(app).toContain("ContasAReceberDetalhePage");
@@ -322,16 +338,17 @@ describe("contasAReceberListagem — filtros, isolamento e navegação", () => {
 });
 
 describe("contasAReceberListagem — tela, rota e ausência do legado", () => {
-  it("rota e menu novos não substituem Contas a Pagar nem a Visão Geral", () => {
+  it("rota e menu de contas a receber ficam ao lado de contas a pagar", () => {
     expect(FINANCEIRO_CONTAS_A_RECEBER_PATH).toBe("/financeiro/contas-a-receber");
     expect(listagemAReceberNaoUsaRotaAPagar()).toBe(true);
     expect(menu).toContain('label: "Contas a Receber"');
     expect(menu).toContain(FINANCEIRO_CONTAS_A_RECEBER_PATH);
     expect(menu).toContain('label: "Contas a Pagar"');
+    expect(menu).not.toContain('path: "/financeiro/visao-geral"');
     expect(app).toContain("ContasAReceberPage");
     expect(app).toContain("ContasAPagarPage");
     expect(app).toContain("FINANCEIRO_CONTAS_A_RECEBER_PATH");
-    expect(app).toContain('path="/financeiro/visao-geral" component={FinanceiroVisaoGeralPage}');
+    expect(app).not.toContain("FinanceiroVisaoGeralPage");
   });
 
   it("a página consulta o Financeiro V2 e cadastra receita sem receber na lista", () => {
@@ -342,15 +359,42 @@ describe("contasAReceberListagem — tela, rota e ausência do legado", () => {
     expect(page).not.toContain("listMovimentacoes");
     expect(page).not.toContain("liquidacaoPagar");
     expect(page).not.toContain("liquidacaoReceber");
-    expect(page).toContain("titulosCreateManual");
+    expect(page).toContain("caminhoNovaReceita");
     expect(page).toContain("Nova receita");
-    expect(page).toContain("O recebimento é registrado no detalhe do título");
+    expect(page).not.toContain("titulosCreateManual");
+    expect(app).toContain("ContasAReceberNovaPage");
+    expect(app.indexOf("component={ContasAReceberNovaPage}")).toBeLessThan(
+      app.indexOf('path={`${FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id`}'),
+    );
+    expect(page).not.toContain("O recebimento é registrado no detalhe do título");
     expect(page).not.toContain("Recebimento ainda não está disponível");
     expect(page).toContain("Pesquisar descrição");
-    expect(page).toContain("Todas as datas");
-    expect(page).toContain("Sem vencimento definido");
-    expect(page).toContain("Valor recebido");
-    expect(page).toContain("Saldo a receber");
+    expect(page).toContain("Total do período");
+    expect(page).toContain("Nenhuma conta a receber cadastrada.");
+    expect(page).toContain("Nenhuma conta a receber encontrada.");
+    expect(page).not.toContain("TablePaginationFooter");
+    expect(page).toContain("Todo o período");
+    expect(page).toContain("Hoje");
+    expect(page).toContain("Este mês");
+    expect(page).toContain("Este ano");
+    expect(page).toContain("Período personalizado");
+    expect(page).toContain("Aplicar filtro");
+    expect(page).toContain("FormDatePicker");
+    expect(page).toContain("Ajustar período");
+    expect(page).toContain("Data final");
+    expect(page).not.toContain("Esta semana");
+    expect(page).not.toContain("Últimos 30 dias");
+    expect(page).not.toContain("Últimos 12 meses");
+    expect(page).toContain("Mês anterior");
+    expect(page).toContain("Próximo mês");
+    expect(page).toContain("Nenhuma conta a receber com vencimento em");
+    expect(page).not.toContain("Sem vencimento definido");
+    expect(page).not.toContain("Contas do caixa");
+    expect(page).not.toContain("Todas as fazendas");
+    expect(page).toContain("Resumo do Lançamento");
+    expect(page).toContain("dataUltimoRecebimentoDaParcela");
+    expect(page).not.toContain("Valor recebido");
+    expect(page).not.toContain("Saldo a receber");
     expect(pagarPage).toContain("Contas a Pagar");
     expect(pagarPage).toContain("abrirDetalhe");
   });

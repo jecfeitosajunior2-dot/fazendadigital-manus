@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import AppLayout from "@/components/AppLayout";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 import { cn, formatCurrencyBrl, parseCurrencyBrl } from "@/lib/utils";
@@ -212,7 +213,8 @@ export default function BenfeitoriaRegistrationPage() {
   const fazendaReadonly = isEdit;
   const showFazendaSelect = !isEdit && !fazendaIdFromUrl;
 
-  const { data: fazendas = [] } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [] } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
   const { data: benfeitoria, isLoading: loadingBenfeitoria, isFetching: fetchingBenfeitoria } = trpc.benfeitorias.get.useQuery(
     { id: benfeitoriaId! },
     { enabled: isEdit, staleTime: 0, refetchOnMount: "always" }

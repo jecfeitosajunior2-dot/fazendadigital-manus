@@ -1,6 +1,7 @@
 /**
  * Benfeitorias no MySQL, no nome do titular e na fazenda concedida.
- * O arquivo local não responde. A exclusão física fica recusada.
+ * O arquivo local não responde. A benfeitoria é apagada de verdade:
+ * ela não segura lote, animal nem histórico de manejo.
  * Não há chave de operação: reenviar a planilha cria outro cadastro.
  */
 import { TRPCError } from "@trpc/server";
@@ -14,14 +15,13 @@ import { autorizarOperacaoPersistida } from "./cadastroAnimalAutorizado";
 import { consultaEstoqueNaTransacao } from "./consultaEstoqueDb";
 import { db as dbPadrao } from "./db";
 import { recusarSeDeadlockEstoque } from "./estoqueConcorrencia";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 import { formatImportDbError } from "./importacaoErrors";
 
 export const MSG_BENFEITORIA_SEM_MYSQL =
   "O cadastro de benfeitorias precisa do banco. Nada foi gravado no arquivo local.";
 export const MSG_BENFEITORIA_SEM_PERMISSAO = "Sem permissão para esta operação de benfeitoria.";
 export const MSG_BENFEITORIA_NAO_ENCONTRADA = "Benfeitoria não encontrada.";
-export const MSG_BENFEITORIA_APAGAR =
-  "A benfeitoria não é apagada. A situação inativa tira o cadastro da lida e conserva o registro.";
 
 export type SessaoBenfeitoria = {
   executorId: number;
@@ -142,15 +142,29 @@ function linhasDaPlanilha(linhas: Record<string, string>[]) {
     .filter((linha) => Object.values(linha).some((valor) => (valor || "").trim() !== ""));
 }
 
+function fazendaDaFicha(liberadas: { id: number; nome: string }[], fazendaId?: number) {
+  if (fazendaId == null) return undefined;
+  const uma = liberadas.find((fazenda) => fazenda.id === fazendaId);
+  if (!uma) recusar("sem_fazenda");
+  return { nome: uma.nome };
+}
+
 function conferirLinha(
   linha: Record<string, string>,
   numLinha: number,
   fazendaNomeParaId: Map<string, number>,
+  fazendaTravada?: { nome: string },
 ) {
   const erros: { linha: number; campo: string; mensagem: string }[] = [];
   const fazendaNome = (linha.fazendaNome || "").trim();
   if (!fazendaNome) erros.push({ linha: numLinha, campo: "Fazenda", mensagem: "Fazenda é obrigatória" });
-  else if (!fazendaNomeParaId.has(fazendaNome.toLowerCase())) {
+  else if (fazendaTravada && fazendaNome.toLowerCase() !== fazendaTravada.nome.toLowerCase()) {
+    erros.push({
+      linha: numLinha,
+      campo: "Fazenda",
+      mensagem: `Nesta ficha só é possível importar benfeitorias da fazenda "${fazendaTravada.nome}".`,
+    });
+  } else if (!fazendaNomeParaId.has(fazendaNome.toLowerCase())) {
     erros.push({ linha: numLinha, campo: "Fazenda", mensagem: `Fazenda não encontrada: "${fazendaNome}"` });
   }
   if (!(linha.nome || "").trim()) erros.push({ linha: numLinha, campo: "Nome", mensagem: "Nome da benfeitoria é obrigatório" });
@@ -170,13 +184,6 @@ function conferirLinha(
     const valorParsed = parseValorImport(valorRaw);
     if (!valorParsed) erros.push({ linha: numLinha, campo: "Valor", mensagem: `Valor inválido: "${valorRaw}"` });
     else linha.valor = valorParsed;
-  }
-  const vidaUtilRaw = (linha.vidaUtil || "").trim();
-  if (vidaUtilRaw) {
-    const vidaUtilNum = parseInt(vidaUtilRaw.replace(/[^0-9]/g, ""), 10);
-    if (Number.isNaN(vidaUtilNum) || vidaUtilNum <= 0) {
-      erros.push({ linha: numLinha, campo: "Vida Útil", mensagem: `Vida Útil inválida: "${vidaUtilRaw}"` });
-    } else linha.vidaUtil = String(vidaUtilNum);
   }
   return erros;
 }
@@ -215,6 +222,7 @@ export const benfeitoriasOperacao = {
   ) {
     return correr(async (tx) => {
       const titular = await exigirFazenda(tx, sessao, "benfeitorias.criar", entrada.fazendaId);
+      await exigirFazendaAtiva(tx, entrada.fazendaId);
       const nome = entrada.nome?.trim();
       if (!nome) throw new TRPCError({ code: "BAD_REQUEST", message: "Informe o nome." });
       const result = await tx.insert(benfeitorias).values(toBenfeitoriaRow(titular, { ...entrada, nome }, imagens));
@@ -255,7 +263,7 @@ export const benfeitoriasOperacao = {
     });
   },
 
-  async recusarExclusao(sessao: SessaoBenfeitoria, id: number): Promise<never> {
+  async excluir(sessao: SessaoBenfeitoria, id: number) {
     return correr(async (tx) => {
       const [linha] = await tx.select({
         id: benfeitorias.id,
@@ -269,30 +277,38 @@ export const benfeitoriasOperacao = {
         recusar("sem_fazenda");
       }
       if (linha.fazendaId == null && !atual.principal) recusar("sem_fazenda");
-      throw new TRPCError({ code: "PRECONDITION_FAILED", message: MSG_BENFEITORIA_APAGAR });
+      await pausaTrava();
+      await tx.delete(benfeitorias).where(and(eq(benfeitorias.id, id), eq(benfeitorias.userId, atual.titular)));
+      return { success: true as const };
     });
   },
 
-  async nomesParaModelo(sessao: SessaoBenfeitoria) {
+  async nomesParaModelo(sessao: SessaoBenfeitoria, fazendaId?: number) {
     return correr(async (tx) => {
       const atual = await conta(tx, sessao, "benfeitorias.editar");
       const liberadas = await fazendasLiberadas(tx, atual);
       const ids = liberadas.map((fazenda) => fazenda.id);
       if (ids.length === 0) return [] as string[];
       const linhas = await tx.select({ id: fazendas.id, nome: fazendas.nome }).from(fazendas).where(eq(fazendas.userId, atual.titular));
-      return linhas.filter((linha) => ids.includes(linha.id)).map((linha) => linha.nome).sort((a, b) => a.localeCompare(b));
+      const nomes = linhas.filter((linha) => ids.includes(linha.id));
+      if (fazendaId == null) return nomes.map((linha) => linha.nome).sort((a, b) => a.localeCompare(b));
+      const uma = nomes.find((linha) => linha.id === fazendaId);
+      if (!uma) recusar("sem_fazenda");
+      return [uma.nome];
     });
   },
 
-  async validar(sessao: SessaoBenfeitoria, recebidas: Record<string, string>[]) {
+  async validar(sessao: SessaoBenfeitoria, recebidas: Record<string, string>[], fazendaId?: number) {
     return correr(async (tx) => {
       const atual = await conta(tx, sessao, "benfeitorias.editar");
-      const mapa = new Map((await fazendasLiberadas(tx, atual)).map((fazenda) => [fazenda.nome.toLowerCase().trim(), fazenda.id]));
+      const liberadas = await fazendasLiberadas(tx, atual);
+      const mapa = new Map(liberadas.map((fazenda) => [fazenda.nome.toLowerCase().trim(), fazenda.id]));
+      const travada = fazendaDaFicha(liberadas, fazendaId);
       const linhas = linhasDaPlanilha(recebidas);
       const erros: { linha: number; campo: string; mensagem: string }[] = [];
       const validos: Record<string, string>[] = [];
       linhas.forEach((linha, indice) => {
-        const errosLinha = conferirLinha(linha, indice + 2, mapa);
+        const errosLinha = conferirLinha(linha, indice + 2, mapa, travada);
         if (errosLinha.length > 0) erros.push(...errosLinha);
         else validos.push(linha);
       });
@@ -306,20 +322,22 @@ export const benfeitoriasOperacao = {
     });
   },
 
-  async importar(sessao: SessaoBenfeitoria, recebidas: Record<string, string>[]) {
+  async importar(sessao: SessaoBenfeitoria, recebidas: Record<string, string>[], fazendaId?: number) {
     return correr(async (tx) => {
       const atual = await conta(tx, sessao, "benfeitorias.criar");
       if (!atual.principal) {
         await tx.execute(sql`SELECT id FROM users WHERE id = ${atual.titular} FOR UPDATE`);
       }
-      const mapa = new Map((await fazendasLiberadas(tx, atual)).map((fazenda) => [fazenda.nome.toLowerCase().trim(), fazenda.id]));
+      const liberadas = await fazendasLiberadas(tx, atual);
+      const mapa = new Map(liberadas.map((fazenda) => [fazenda.nome.toLowerCase().trim(), fazenda.id]));
+      const travada = fazendaDaFicha(liberadas, fazendaId);
       const linhas = linhasDaPlanilha(recebidas);
       const rejeitados: { linha: number; mensagem: string }[] = [];
-      const aceitas: { fazendaId: number; nome: string; anoConstrucao: number; tipo: string; estado: string; valorEstimado?: string; vidaUtil?: string; observacoes?: string }[] = [];
+      const aceitas: { fazendaId: number; nome: string; anoConstrucao: number; tipo: string; estado: string; valorEstimado?: string }[] = [];
       linhas.forEach((linha, indice) => {
         const numLinha = indice + 2;
         const copia = { ...linha };
-        const erros = conferirLinha(copia, numLinha, mapa);
+        const erros = conferirLinha(copia, numLinha, mapa, travada);
         if (erros.length > 0) {
           rejeitados.push({ linha: numLinha, mensagem: erros[0]?.mensagem ?? "Linha inválida." });
           return;
@@ -336,13 +354,12 @@ export const benfeitoriasOperacao = {
           tipo: copia.tipo.trim(),
           estado: copia.estado.trim(),
           valorEstimado: (copia.valor || "").trim() || undefined,
-          vidaUtil: (copia.vidaUtil || "").trim() || undefined,
-          observacoes: (copia.observacoes || "").trim() || undefined,
         });
       });
       const importados: number[] = [];
       for (const item of aceitas) {
         await exigirFazenda(tx, sessao, "benfeitorias.criar", item.fazendaId);
+        await exigirFazendaAtiva(tx, item.fazendaId);
         const result = await tx.insert(benfeitorias).values(toBenfeitoriaRow(atual.titular, item, [null, null, null]));
         importados.push(Number((result as unknown as [{ insertId?: number }])[0]?.insertId ?? 0));
       }

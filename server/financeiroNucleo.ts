@@ -96,6 +96,7 @@ import {
 import { montarRelatorioFinanceiroV2 } from "../shared/financeiroRelatoriosV2";
 import { isMysqlDuplicateKey } from "../shared/compraInsumos";
 import { db } from "./db";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 
 const MSG_SUBCATEGORIA_VINCULO_OPACO = "Não foi possível conferir os vínculos desta subcategoria. Nada foi apagado.";
 
@@ -2408,6 +2409,11 @@ export function createFinanceiroNucleoTxFromDrizzle(drizzleTx: FinanceiroDrizzle
           return row ? mapTitulo(row) : null;
         },
         async insertTitulo(row) {
+          const origemNova = row.origemTipo === "manual"
+            || row.origemTipo === "compra_insumos"
+            || row.origemTipo === "compra_animais"
+            || row.origemTipo === "manutencao";
+          if (origemNova) await exigirFazendaAtiva(drizzleTx, row.fazendaOrigemId);
           const result = await drizzleTx.insert(financeiroTitulos).values({
             userId: row.userId,
             tipo: row.tipo,

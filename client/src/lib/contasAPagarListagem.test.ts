@@ -508,15 +508,16 @@ describe("contasAPagarListagem — período e pesquisa", () => {
 });
 
 describe("contasAPagarListagem — tela, rota e compatibilidade", () => {
-  it("rota e menu novos não substituem a Visão Geral", () => {
+  it("rota e menu de contas a pagar ficam no Financeiro", () => {
     expect(FINANCEIRO_CONTAS_A_PAGAR_PATH).toBe("/financeiro/contas-a-pagar");
     expect(menu).toContain('label: "Contas a Pagar"');
     expect(menu).toContain(FINANCEIRO_CONTAS_A_PAGAR_PATH);
-    expect(menu).toContain('path: "/financeiro/visao-geral"');
+    expect(menu).not.toContain('path: "/financeiro/visao-geral"');
     expect(app).toContain("ContasAPagarPage");
     expect(app).toContain("ContasAPagarDetalhePage");
     expect(app).toContain("FINANCEIRO_CONTAS_A_PAGAR_PATH");
-    expect(app).toContain('path="/financeiro/visao-geral" component={FinanceiroVisaoGeralPage}');
+    expect(app).toContain('path="/financeiro/visao-geral"');
+    expect(app).not.toContain("FinanceiroVisaoGeralPage");
   });
 
   it("a página consulta o Financeiro V2 e cadastra despesa sem pagar na lista", () => {

@@ -148,6 +148,57 @@ export function filtrosContasAReceberTodasDatas(hojeISO: string): FiltrosContasA
   };
 }
 
+export type FiltroVencimentoReceber =
+  | { modo: "todas" }
+  | { modo: "hoje" }
+  | { modo: "mes"; anoMes: string }
+  | { modo: "ano"; ano: string }
+  | { modo: "personalizado"; de: string; ate: string };
+
+function isoCivil(ano: number, mes: number, dia: number): string {
+  const data = new Date(ano, mes - 1, dia);
+  const y = data.getFullYear();
+  const m = String(data.getMonth() + 1).padStart(2, "0");
+  const d = String(data.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function intervaloFiltroVencimento(
+  filtro: FiltroVencimentoReceber,
+  hojeISO = "",
+): { de: string; ate: string } | null {
+  if (filtro.modo === "todas") return null;
+  if (filtro.modo === "hoje") return hojeISO ? { de: hojeISO, ate: hojeISO } : null;
+  if (filtro.modo === "mes") {
+    const [ano, mes] = filtro.anoMes.split("-").map(Number);
+    const ultimo = new Date(ano, mes, 0).getDate();
+    return {
+      de: isoCivil(ano, mes, 1),
+      ate: isoCivil(ano, mes, ultimo),
+    };
+  }
+  if (filtro.modo === "ano") {
+    return { de: `${filtro.ano}-01-01`, ate: `${filtro.ano}-12-31` };
+  }
+  if (!filtro.de && !filtro.ate) return null;
+  return { de: filtro.de, ate: filtro.ate };
+}
+
+/** Título sem data só aparece em Todo o período. Período personalizado sem data ainda não corta a lista. */
+export function linhaCabeNoFiltroVencimento(
+  vencimento: string | null,
+  filtro: FiltroVencimentoReceber,
+  hojeISO = "",
+): boolean {
+  if (filtro.modo === "hoje") return vencimento === hojeISO;
+  const intervalo = intervaloFiltroVencimento(filtro, hojeISO);
+  if (!intervalo) return true;
+  if (!vencimento) return false;
+  if (intervalo.de && vencimento < intervalo.de) return false;
+  if (intervalo.ate && vencimento > intervalo.ate) return false;
+  return true;
+}
+
 export function opcoesSituacaoContasAReceber(): Array<{
   value: ValorFiltroSituacaoContasAPagar;
   label: string;
@@ -241,7 +292,19 @@ export function contasAReceberDetalhePath(id: number, filtros?: FiltrosContasARe
 }
 
 export function contasAReceberVoltarPath(search: string, hojeISO: string): string {
-  return contasAReceberListagemPath(filtrosContasAReceberDaQuery(search, hojeISO));
+  const bruto = search.startsWith("?") ? search.slice(1) : search;
+  const origem = new URLSearchParams(bruto);
+  const venc = origem.get("venc")?.trim() ?? "";
+  const de = origem.get("de")?.trim() ?? "";
+  const ate = origem.get("ate")?.trim() ?? "";
+  const base = contasAReceberListagemPath(filtrosContasAReceberDaQuery(bruto, hojeISO));
+  if (!venc && !de && !ate) return base;
+  const params = new URLSearchParams(base.split("?")[1] ?? "");
+  params.delete("mes");
+  if (venc) params.set("venc", venc);
+  if (de) params.set("de", de);
+  if (ate) params.set("ate", ate);
+  return `${FINANCEIRO_CONTAS_A_RECEBER_PATH}?${params.toString()}`;
 }
 
 export function listagemAReceberNaoUsaRotaAPagar(): boolean {

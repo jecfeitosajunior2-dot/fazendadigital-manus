@@ -7,6 +7,7 @@ import { consultaEstoqueNaTransacao } from "./consultaEstoqueDb";
 import { recusarSeDeadlockEstoque } from "./estoqueConcorrencia";
 import { estornarSaidaAbastecimento, syncSaidaAbastecimento } from "./abastecimentoEstoqueSync";
 import { MSG_MAQUINA_INATIVA, travarMaquinaNoTx, type SessaoOperacao } from "./maquinasOperacao";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 
 export const MSG_ABAST_SEM_MYSQL =
   "O abastecimento precisa do banco. Nada foi gravado no arquivo local.";
@@ -412,6 +413,7 @@ export const abastecimentosOperacao = {
       if (pedido.fazendaId != null && Number(pedido.fazendaId) !== fazendaMaquina) {
         throw new TRPCError({ code: "BAD_REQUEST", message: MSG_ABAST_FAZENDA_COMBUSTIVEL });
       }
+      await exigirFazendaAtiva(tx, fazendaMaquina);
       await pausaTrava();
       const responsavel = texto(pedido.responsavel) || texto(pedido.registradoPor) || null;
       const result = await tx.insert(abastecimentos).values({

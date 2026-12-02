@@ -18,9 +18,8 @@ import { FazendaSubdivisaoMapaModal } from "@/components/FazendaSubdivisaoMapaMo
 import { useConfirm } from "@/components/ConfirmDialog";
 import TableHorizontalScroll from "@/components/TableHorizontalScroll";
 import { ordenarFazendasPorNome } from "@/lib/fazendasListagem";
-import { exportListPdf } from "@/lib/exportList";
+import { exportListPdf, exportPdfFilename } from "@/lib/exportList";
 import { DeleteActionIcon, EditActionIcon } from "@/components/icons/FarmActionIcons";
-import SemCoordenadasIcon from "@/components/icons/SemCoordenadasIcon";
 import { Map } from "lucide-react";
 import {
   DropdownMenu,
@@ -169,11 +168,37 @@ function statusOperacionalLabel(status?: string | null) {
   return STATUS_OPERACIONAL.find(s => s.value === status)?.label ?? "Disponível";
 }
 
+const COR_SITUACAO = {
+  verde: "#16A34A",
+  laranja: "#D97706",
+  vermelho: "#DC2626",
+  cinza: "#6B7280",
+} as const;
+
 function corSituacaoSubdivisao(status?: string | null) {
-  if (status === "interditado" || status === "reforma") return "#DC2626";
-  if (status === "descanso" || status === "reserva") return "#D97706";
-  if (status === "sem_uso" || status === "vazio") return "#6B7280";
-  return "#16A34A";
+  if (status === "interditado" || status === "reforma") return COR_SITUACAO.vermelho;
+  if (status === "descanso" || status === "reserva") return COR_SITUACAO.laranja;
+  if (status === "sem_uso" || status === "vazio") return COR_SITUACAO.cinza;
+  return COR_SITUACAO.verde;
+}
+
+const COR_SITUACAO_PDF: Record<string, string> = {
+  Disponível: COR_SITUACAO.verde,
+  "Em descanso": COR_SITUACAO.laranja,
+  Reserva: COR_SITUACAO.laranja,
+  "Em reforma": COR_SITUACAO.vermelho,
+  Interditado: COR_SITUACAO.vermelho,
+  "Sem uso": COR_SITUACAO.cinza,
+};
+
+function rgbSituacaoPdf(rotulo: string): [number, number, number] | undefined {
+  const hex = COR_SITUACAO_PDF[rotulo];
+  if (!hex) return undefined;
+  return [
+    parseInt(hex.slice(1, 3), 16),
+    parseInt(hex.slice(3, 5), 16),
+    parseInt(hex.slice(5, 7), 16),
+  ];
 }
 
 const fonteLista = "'Inter', sans-serif";
@@ -234,13 +259,15 @@ function SubdivisaoAcoes({
           <EditActionIcon size={16} style={{ color: "currentColor" }} />
           Editar
         </DropdownMenuItem>
-        <DropdownMenuItem
-          className={`text-[12px] cursor-pointer gap-2 focus:text-white data-[highlighted]:text-white ${temMapa ? "text-[#7CB342]" : "text-[#586168]"}`}
-          onClick={onMapa}
-        >
-          {temMapa ? <Map size={16} strokeWidth={1.75} /> : <SemCoordenadasIcon size={16} />}
-          Ver no mapa
-        </DropdownMenuItem>
+        {temMapa && (
+          <DropdownMenuItem
+            className="text-[12px] cursor-pointer gap-2 text-[#7CB342] focus:text-white data-[highlighted]:text-white"
+            onClick={onMapa}
+          >
+            <Map size={16} strokeWidth={1.75} />
+            Ver no mapa
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           className="text-[12px] cursor-pointer gap-2 text-[#DC2626] focus:text-white data-[highlighted]:text-white"
           onClick={onExcluir}
@@ -294,10 +321,14 @@ export function FazendaSubdivisoesPanel({ fazenda }: { fazenda: Fazenda | null }
       formatArea(s.area, fazenda?.unidadeArea),
       statusOperacionalLabel(s.status),
     ]);
-    void exportListPdf(`Subdivisões - ${fazenda?.nome ?? "Fazenda"}`, ["Nome", "Tipo", "Área", "Situação"], linhas, {
+    const titulo = "Subdivisões";
+    const nomeFazenda = fazenda?.nome?.trim() || "Fazenda";
+    void exportListPdf(titulo, ["Nome", "Tipo", "Área", "Situação"], linhas, {
       fazendaNome: fazenda?.nome,
-      columnAligns: ["left", "left", "right", "center"],
+      columnAligns: ["left", "center", "center", "center"],
       showRegistrosSubtitle: false,
+      downloadFilename: exportPdfFilename(`${titulo} - ${nomeFazenda}`),
+      cellTextColor: (coluna, valor) => (coluna === 3 ? rgbSituacaoPdf(valor) : undefined),
     });
   };
   const invalidate = () => {
@@ -330,9 +361,39 @@ export function FazendaSubdivisoesPanel({ fazenda }: { fazenda: Fazenda | null }
   });
 
   const handleDeleteSubdivisao = async (subdivisao: { id: number; nome: string }) => {
+    const nome = (
+      <strong className="font-semibold text-gray-900">&quot;{subdivisao.nome}&quot;</strong>
+    );
+    let podeExcluir = false;
+    try {
+      const check = await utils.pastos.deleteCheck.fetch({ id: subdivisao.id });
+      podeExcluir = check.canDelete;
+    } catch {
+      await confirm({
+        title: "Não é possível excluir a subdivisão",
+        description: (
+          <>
+            <p>A subdivisão {nome} não será excluída.</p>
+            <p className="mt-2">A conferência dos vínculos não pôde ser concluída. Por segurança, a exclusão permanece bloqueada.</p>
+          </>
+        ),
+        variant: "danger",
+        somenteEntendi: true,
+      });
+      return;
+    }
+    if (!podeExcluir) {
+      await confirm({
+        title: "Não é possível excluir a subdivisão",
+        description: <p>A subdivisão {nome} não pode ser excluída.</p>,
+        variant: "danger",
+        somenteEntendi: true,
+      });
+      return;
+    }
     const ok = await confirm({
       title: "Excluir subdivisão",
-      description: `Tem certeza que deseja excluir a subdivisão "${subdivisao.nome}"? Esta ação não pode ser desfeita.`,
+      description: <p>A subdivisão {nome} será excluída.</p>,
       confirmText: "Excluir",
       cancelText: "Cancelar",
       variant: "danger",
@@ -664,8 +725,8 @@ export function FazendaSubdivisoesPanel({ fazenda }: { fazenda: Fazenda | null }
                   </span>
                 </button>
               </th>
-              <th className="px-3 py-2 text-left text-gray-500 uppercase whitespace-nowrap" style={cabecalhoLista}>Tipo</th>
-              <th className="px-3 py-2 text-right text-gray-500 uppercase whitespace-nowrap" style={cabecalhoLista}>Área</th>
+              <th className="px-3 py-2 text-center text-gray-500 uppercase whitespace-nowrap" style={cabecalhoLista}>Tipo</th>
+              <th className="px-3 py-2 text-center text-gray-500 uppercase whitespace-nowrap" style={cabecalhoLista}>Área</th>
               <th className="px-3 py-2 text-center text-gray-500 uppercase whitespace-nowrap" style={cabecalhoLista}>Situação</th>
               <th className="px-3 py-2 text-center text-gray-500 uppercase whitespace-nowrap" style={cabecalhoLista}>Ações</th>
             </tr>
@@ -693,10 +754,10 @@ export function FazendaSubdivisoesPanel({ fazenda }: { fazenda: Fazenda | null }
                 <td className="min-w-0 overflow-hidden px-3 py-2 text-left align-middle text-gray-700" style={infoLista}>
                   <span className="block truncate" title={s.nome}>{s.nome}</span>
                 </td>
-                <td className="min-w-0 overflow-hidden px-3 py-2 text-left align-middle text-gray-700" style={infoLista}>
+                <td className="min-w-0 overflow-hidden px-3 py-2 text-center align-middle text-gray-700" style={infoLista}>
                   <span className="block truncate" title={textoTipoDivisao(s.tipo)}>{textoTipoDivisao(s.tipo)}</span>
                 </td>
-                <td className="px-3 py-2 text-right align-middle whitespace-nowrap tabular-nums text-gray-700" style={infoLista}>{formatArea(s.area, fazenda.unidadeArea)}</td>
+                <td className="px-3 py-2 text-center align-middle whitespace-nowrap tabular-nums text-gray-700" style={infoLista}>{formatArea(s.area, fazenda.unidadeArea)}</td>
                 <td className="px-3 py-2 text-center align-middle whitespace-nowrap" style={{ ...infoLista, color: corSituacaoSubdivisao(s.status) }}>
                   {statusOperacionalLabel(s.status)}
                 </td>

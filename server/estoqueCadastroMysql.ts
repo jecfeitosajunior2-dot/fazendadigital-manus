@@ -37,6 +37,7 @@ import {
 import { criarMovimentacaoEstoqueNoTx, type MovimentacaoEstoqueInsert } from "./estoqueMovimentacaoTx";
 import { isDatabaseUnavailable } from "./localFallbackStore";
 import { sql } from "drizzle-orm";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 
 type Sessao = {
   id: number;
@@ -131,6 +132,7 @@ export async function cadastrarProdutoEstoque(usuario: Sessao, input: EstoqueMut
   try {
     return await db.transaction(async (tx) => {
       const titular = await autorizarFazendas(tx, usuario, fazendaIds, PERMISSAO_MOVIMENTAR_ESTOQUE, MSG_SEM_PERMISSAO_MOVIMENTO_ESTOQUE);
+      for (const fazendaId of fazendaIds) await exigirFazendaAtiva(tx, fazendaId);
       const hash = temSaldoInicial
         ? hashSaldoInicial({
           titularUserId: titular,
@@ -328,6 +330,7 @@ export async function vincularProdutoNaFazenda(usuario: Sessao, input: {
     return await db.transaction(async (tx) => {
       const titular = await autorizarFazendas(tx, usuario, [input.fazendaId], PERMISSAO_EDITAR_ESTOQUE, MSG_SEM_PERMISSAO_EDITAR_ESTOQUE);
       await fazendaDoTitular(tx, input.fazendaId, titular);
+      await exigirFazendaAtiva(tx, input.fazendaId);
       const [catalogo] = await tx.select().from(produtosCatalogo).where(eq(produtosCatalogo.id, input.produtoId)).limit(1);
       if (!catalogo) throw new TRPCError({ code: "NOT_FOUND", message: "Produto do catálogo não encontrado." });
       const irmaos = await tx.select({

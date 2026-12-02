@@ -12,6 +12,7 @@ import {
 } from "./consultaEstoqueAutorizada";
 import { consultaEstoqueNaTransacao } from "./consultaEstoqueDb";
 import { createFinanceiroNucleoTxFromDrizzle, type FinanceiroDrizzleTx } from "./financeiroNucleo";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 import {
   createCompraInsumosService,
   type CompraInsumosStore,
@@ -55,6 +56,7 @@ export function createCompraInsumosTxFromDrizzle(drizzleTx: FinanceiroDrizzleTx)
     async findFazenda(userId, id) {
       const [row] = await drizzleTx.select({ id: fazendas.id }).from(fazendas)
         .where(and(eq(fazendas.id, id), eq(fazendas.userId, userId))).limit(1);
+      if (row) await exigirFazendaAtiva(drizzleTx, row.id);
       return row ?? null;
     },
     async findPessoa(userId, id) {

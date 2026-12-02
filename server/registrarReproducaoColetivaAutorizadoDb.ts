@@ -3,6 +3,7 @@ import { animalBaixas, animais, fazendas, lotes, pastos, reproducaoOperacoes, re
 import type { LinhaUsuarioCadastro } from "./cadastroAnimalAutorizado";
 import type { PapelConta, SituacaoUsuario } from "./_core/identidadeSessao";
 import { db } from "./db";
+import { exigirFazendaDosAnimais } from "./fazendaSituacao";
 import type { AnimalColetivoLinha, ConsultaColetiva, IoColetiva, LoteColetivoLinha, RegistroColetivoLinha, ReservaOperacao } from "./registrarReproducaoColetivaAutorizado";
 
 type Executor = Pick<typeof db, "select" | "insert" | "update" | "transaction">;
@@ -148,6 +149,7 @@ function consultas(tx: Executor): ConsultaColetiva {
       )).orderBy(asc(reproducaoRegistros.id)).for("update");
     },
     async inserirRegistro(row) {
+      await exigirFazendaDosAnimais(tx, [row.femeaId]);
       const result = await tx.insert(reproducaoRegistros).values({
         userId: row.userId,
         femeaId: row.femeaId,

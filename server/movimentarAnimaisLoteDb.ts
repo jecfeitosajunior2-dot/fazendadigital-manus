@@ -13,6 +13,7 @@ import {
 } from "../drizzle/schema";
 import type { PapelConta, SituacaoUsuario } from "./_core/identidadeSessao";
 import type { LinhaUsuarioCadastro } from "./cadastroAnimalAutorizado";
+import { exigirFazendaDosAnimais } from "./fazendaSituacao";
 import type { ConsultaAnimaisLote, IoAnimaisLote } from "./movimentarAnimaisLoteAutorizado";
 import { db } from "./db";
 
@@ -168,6 +169,8 @@ function consulta(tx: Transacao): ConsultaAnimaisLote {
     },
     async atualizarAnimais(ids, titularUserId, patch) {
       if (ids.length === 0) return;
+      const destino = patch && typeof patch === "object" && "fazendaId" in patch ? Number(patch.fazendaId) : null;
+      await exigirFazendaDosAnimais(tx, ids, destino);
       await tx.update(animais).set(patch).where(and(
         eq(animais.userId, titularUserId),
         inArray(animais.id, ids),

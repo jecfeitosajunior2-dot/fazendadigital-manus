@@ -12,7 +12,6 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { formatDateBR, formatDateInputLocal } from "@/lib/date-utils";
 import { cn, formatCurrencyBrl } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
-import { FINANCEIRO_VISAO_GERAL_PATH } from "@/lib/financeiroNavegacao";
 import {
   FINANCEIRO_CONTAS_V2_PATH,
   MSG_CONTAS_V2_CARREGANDO,
@@ -293,12 +292,12 @@ export default function ContasFinanceirasV2Page() {
     <AppLayout>
       <button
         type="button"
-        onClick={() => setLocation(FINANCEIRO_VISAO_GERAL_PATH)}
+        onClick={() => setLocation("/admin/overview")}
         className="mb-4 flex items-center gap-1.5 text-gray-500 hover:text-gray-800 transition-colors group"
-        aria-label="Voltar ao Financeiro"
+        aria-label="Voltar ao painel"
       >
         <span className="material-icons text-[18px] group-hover:-translate-x-0.5 transition-transform">arrow_back</span>
-        <span className="text-[13px]">Voltar ao Financeiro</span>
+        <span className="text-[13px]">Voltar ao painel</span>
       </button>
 
       <div className="bg-white rounded border border-gray-200 shadow-sm max-w-5xl" data-path={FINANCEIRO_CONTAS_V2_PATH}>

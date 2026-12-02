@@ -5,6 +5,7 @@ import type { PapelConta, SituacaoUsuario } from "./_core/identidadeSessao";
 import type { LinhaUsuarioCadastro } from "./cadastroAnimalAutorizado";
 import { evidenciasDe, type AnimalParaEdicao, type ConsultaEdicaoAnimal, type IoEdicaoAnimal } from "./editarAnimalAutorizado";
 import { db } from "./db";
+import { exigirFazendaDosAnimais } from "./fazendaSituacao";
 
 type Transacao = MySqlTransaction<any, any, any, any>;
 
@@ -172,6 +173,8 @@ function consulta(tx: Transacao): ConsultaEdicaoAnimal {
       });
     },
     async atualizarAnimal(id, titularUserId, patch) {
+      const destino = patch && typeof patch === "object" && "fazendaId" in patch ? Number(patch.fazendaId) : null;
+      await exigirFazendaDosAnimais(tx, [id], destino);
       await tx.update(animais).set(patch).where(and(eq(animais.id, id), eq(animais.userId, titularUserId)));
     },
   };

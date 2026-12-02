@@ -5,6 +5,7 @@ import { financeiroNucleoService } from "./financeiroNucleo";
 import {
   FINANCEIRO_CONTA_TIPOS,
   FINANCEIRO_TITULO_TIPOS,
+  MSG_FIN_FAZENDA_OBRIGATORIA,
   origemTituloManualIdempotente,
 } from "../shared/financeiroNucleo";
 import { isDatabaseUnavailable } from "./localFallbackStore";
@@ -201,6 +202,9 @@ export const financeiroV2Router = router({
       idempotencyKey: z.string().min(1).max(72),
     }))
     .mutation(async ({ ctx, input }) => {
+      if (input.tipo === "receber" && !input.fazendaOrigemId) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: MSG_FIN_FAZENDA_OBRIGATORIA });
+      }
       const origem = origemTituloManualIdempotente(input.tipo, input.idempotencyKey);
       if (!origem.ok) throw new TRPCError({ code: "BAD_REQUEST", message: origem.message });
       const { idempotencyKey: _chave, ...dados } = input;

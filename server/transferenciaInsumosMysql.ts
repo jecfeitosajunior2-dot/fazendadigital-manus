@@ -11,6 +11,7 @@ import {
 import { consultaEstoqueNaTransacao } from "./consultaEstoqueDb";
 import { createTransferenciaInsumosService, type TransferenciaInsumosTx, type TransferenciaOperacaoRow } from "./transferenciaInsumos";
 import { mapEstoqueParaMovimentacao } from "./estoqueSaldoTx";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 
 function insertIdOf(result: unknown): number {
   const asArray = result as { insertId?: number }[];
@@ -96,6 +97,7 @@ function criarTx(drizzleTx: Parameters<Parameters<typeof db.transaction>[0]>[0])
         if (titular == null) titular = acesso.titularUserId;
         else if (titular !== acesso.titularUserId) throw erroEstoque({ ok: false, motivo: "sem_fazenda" });
       }
+      await exigirFazendaAtiva(drizzleTx, contexto.fazendaDestinoId);
       return titular ?? contexto.executorId;
     },
     async insertEstoqueDestino(origem, fazendaDestinoId, inicializarCapital) {

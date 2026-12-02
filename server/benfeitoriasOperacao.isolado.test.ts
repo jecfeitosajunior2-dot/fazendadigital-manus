@@ -10,7 +10,6 @@ import {
   benfeitoriasOperacao,
   definirBancoBenfeitorias,
   definirGanchoTravaBenfeitoria,
-  MSG_BENFEITORIA_APAGAR,
   MSG_BENFEITORIA_NAO_ENCONTRADA,
   MSG_BENFEITORIA_SEM_MYSQL,
   MSG_BENFEITORIA_SEM_PERMISSAO,
@@ -71,7 +70,7 @@ describe("contrato das rotas de benfeitoria", () => {
     const bloco = fonte.slice(fonte.indexOf("const benfeitoriasRouter"), fonte.indexOf("ESTOQUE ROUTER"));
     expect(bloco).toContain("benfeitoriasOperacao.listar");
     expect(bloco).toContain("benfeitoriasOperacao.importar");
-    expect(bloco).toContain("benfeitoriasOperacao.recusarExclusao");
+    expect(bloco).toContain("benfeitoriasOperacao.excluir");
     expect(bloco).not.toContain("localFallback");
     expect(bloco).not.toContain("listLocalBenfeitorias");
     expect(bloco).not.toContain("listLocalFazendas");
@@ -193,14 +192,14 @@ describe("benfeitorias no MySQL descartável", () => {
     expect(row[0]?.imagem1).toBe("/manus-storage/foto-antiga.jpg");
   });
 
-  it("não apaga a benfeitoria e a situação inativa conserva a foto", async () => {
-    await expect(benfeitoriasOperacao.recusarExclusao(sessao(1), 40)).rejects.toMatchObject({
-      code: "PRECONDITION_FAILED", message: MSG_BENFEITORIA_APAGAR,
-    });
+  it("apaga a benfeitoria do titular e recusa a de outra conta", async () => {
     await benfeitoriasOperacao.atualizar(sessao(1), 40, { status: "inativo" });
-    const [row] = await pool.query("SELECT status, imagem1, userId FROM benfeitorias WHERE id = 40") as [Array<{ status: string; imagem1: string; userId: number }>, unknown];
-    expect(row[0]).toMatchObject({ status: "inativo", imagem1: "/manus-storage/foto-antiga.jpg", userId: 1 });
-    await expect(benfeitoriasOperacao.recusarExclusao(sessao(1), 43)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const [antes] = await pool.query("SELECT imagem1 FROM benfeitorias WHERE id = 40") as [Array<{ imagem1: string }>, unknown];
+    expect(antes[0]?.imagem1).toBe("/manus-storage/foto-antiga.jpg");
+    await benfeitoriasOperacao.excluir(sessao(1), 40);
+    const [depois] = await pool.query("SELECT id FROM benfeitorias WHERE id = 40") as [Array<{ id: number }>, unknown];
+    expect(depois).toHaveLength(0);
+    await expect(benfeitoriasOperacao.excluir(sessao(1), 43)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("remover a foto grava o campo vazio", async () => {

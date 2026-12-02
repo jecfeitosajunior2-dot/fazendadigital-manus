@@ -34,6 +34,7 @@ import {
   mensagemErroHistoricoRecebimentos,
   referenciaOrigemVendaAnimais,
   rotuloOrigemTitulo,
+  dataUltimoRecebimentoDaParcela,
   montarEventosHistoricoRecebimentos,
   resumoOficialContasAReceber,
   rotuloCondicaoPagamento,
@@ -234,6 +235,23 @@ describe("contasAReceberDetalhe — histórico de recebimentos", () => {
       efetivo: true,
     });
     expect(eventoRecebimentoEfetivo(eventoRecebimento())).toBe(true);
+    expect(dataUltimoRecebimentoDaParcela([eventoRecebimento()], 21)).toBe("2026-03-02");
+    expect(dataUltimoRecebimentoDaParcela([
+      eventoRecebimento({ liquidacaoId: 11, dataLiquidacao: "2026-03-02" }),
+      eventoRecebimento({ liquidacaoId: 13, dataLiquidacao: "2026-03-10" }),
+    ], 21)).toBe("2026-03-10");
+    expect(dataUltimoRecebimentoDaParcela([
+      eventoRecebimento({ estornadaPorLiquidacaoId: 12 }),
+      eventoRecebimento({
+        liquidacaoId: 12,
+        tipo: "estorno_recebimento",
+        dataLiquidacao: "2026-03-08",
+        liquidacaoOriginalId: 11,
+        estornadaPorLiquidacaoId: null,
+      }),
+    ], 21)).toBeNull();
+    expect(dataUltimoRecebimentoDaParcela([eventoRecebimento()], null)).toBeNull();
+    expect(dataUltimoRecebimentoDaParcela([eventoRecebimento()], 99)).toBeNull();
   });
 
   it("recebimento estornado e o estorno ficam no histórico, sem contar como efetivo", () => {

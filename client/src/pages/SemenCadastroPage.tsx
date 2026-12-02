@@ -17,13 +17,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatDateBR } from "@/lib/date-utils";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { trpc } from "@/lib/trpc";
 import { persistRebanhoFazendaId, readPersistedRebanhoFazendaId } from "@shared/animal-filter-types";
 import type { SemenReprodutorExternoCatalogoItem } from "@shared/semenReprodutorExternoCatalogo";
 import { toast } from "sonner";
 
 export default function SemenCadastroPage() {
-  const { data: fazendas = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [], isLoading: loadingFazendas } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
   const [fazendaId, setFazendaId] = useState("");
   const [fazendaInitDone, setFazendaInitDone] = useState(false);
   const [busca, setBusca] = useState("");

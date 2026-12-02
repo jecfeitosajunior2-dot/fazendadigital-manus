@@ -1,10 +1,10 @@
 /**
  * ImportarBenfeitoriasModal — Modal de Importação em Massa de Benfeitorias
  *
- * Fluxo em 3 etapas:
+ * Fluxo:
  *   1. Upload  → usuário baixa modelo ou faz upload de XLSX/XLS/CSV
  *   2. Validação → exibe resumo e erros por linha antes de confirmar
- *   3. Resultado → relatório final com totais e botões de ação
+ *   3. Se tudo gravar, fecha e avisa. O relatório só abre quando alguma linha falha na gravação.
  */
 import React, { useRef, useState, useCallback } from 'react';
 import * as XLSX from 'xlsx';
@@ -83,9 +83,12 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onImportado?: () => void;
+  /** Na ficha da fazenda, a planilha só aceita essa fazenda. */
+  fazendaId?: number;
+  fazendaNome?: string;
 }
 
-export const ImportarBenfeitoriasModal: React.FC<Props> = ({ open, onClose, onImportado }) => {
+export const ImportarBenfeitoriasModal: React.FC<Props> = ({ open, onClose, onImportado, fazendaId, fazendaNome }) => {
   const [etapa, setEtapa] = useState<Etapa>('upload');
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [linhas, setLinhas] = useState<Record<string, string>[]>([]);
@@ -114,7 +117,7 @@ export const ImportarBenfeitoriasModal: React.FC<Props> = ({ open, onClose, onIm
 
   // ── Download do modelo ──
   const handleDownloadModelo = () => {
-    gerarModeloMutation.mutate(undefined, {
+    gerarModeloMutation.mutate(fazendaId ? { fazendaId } : undefined, {
       onSuccess: (res) => {
         const bin = atob(res.base64);
         const bytes = new Uint8Array(bin.length);
@@ -194,7 +197,7 @@ export const ImportarBenfeitoriasModal: React.FC<Props> = ({ open, onClose, onIm
       toast.error('Nenhum dado para validar. Faça o upload da planilha primeiro.');
       return;
     }
-    validarMutation.mutate({ linhas }, {
+    validarMutation.mutate({ linhas, ...(fazendaId ? { fazendaId } : {}) }, {
       onSuccess: (res) => {
         setValidacao(res);
         setEtapa('validacao');
@@ -211,13 +214,25 @@ export const ImportarBenfeitoriasModal: React.FC<Props> = ({ open, onClose, onIm
     const linhasValidas = linhas.filter((_, i) => !linhasComErro.has(i));
 
     importarMutation.mutate(
-      { linhas: linhasValidas, fazendaNomeParaId: validacao.fazendaNomeParaId },
+      { linhas: linhasValidas, fazendaNomeParaId: validacao.fazendaNomeParaId, ...(fazendaId ? { fazendaId } : {}) },
       {
         onSuccess: (res) => {
-          setResultado(res);
-          setEtapa('resultado');
           utils.benfeitorias.list.invalidate();
           onImportado?.();
+          if (res.rejeitados === 0) {
+            const n = res.importados;
+            toast.success(
+              n === 0
+                ? 'Nenhuma benfeitoria importada.'
+                : n === 1
+                  ? '1 benfeitoria importada.'
+                  : `${n} benfeitorias importadas.`,
+            );
+            handleClose();
+            return;
+          }
+          setResultado(res);
+          setEtapa('resultado');
         },
         onError: (err) => toast.error(`Erro na importação: ${err.message}`),
       }
@@ -239,7 +254,9 @@ export const ImportarBenfeitoriasModal: React.FC<Props> = ({ open, onClose, onIm
           <div className="flex-1 min-w-0">
             <p className="text-[#4ECDC4] mb-1" style={letraSecao}>Baixe o modelo de planilha</p>
             <p className="text-gray-500 mb-3 leading-relaxed" style={letraCorpo}>
-              Modelo com colunas do cadastro, lista suspensa de fazendas e campos obrigatórios marcados com{' '}
+              {fazendaId
+                ? `Modelo só da ${fazendaNome?.trim() || "fazenda desta ficha"}. A coluna Fazenda aceita apenas esta fazenda. Campos obrigatórios marcados com `
+                : "Modelo com colunas do cadastro, lista suspensa de fazendas e campos obrigatórios marcados com "}
               <strong>*</strong>.
             </p>
             <button
@@ -475,18 +492,13 @@ export const ImportarBenfeitoriasModal: React.FC<Props> = ({ open, onClose, onIm
 
   const renderResultado = () => {
     if (!resultado) return null;
-    const sucesso = resultado.rejeitados === 0;
 
     return (
       <div className="space-y-4">
         <div className="flex flex-col items-center py-3">
-          {sucesso ? (
-            <CheckCircle2 className="w-14 h-14 text-emerald-500 mb-2" />
-          ) : (
-            <AlertTriangle className="w-14 h-14 text-amber-500 mb-2" />
-          )}
+          <AlertTriangle className="w-14 h-14 text-amber-500 mb-2" />
           <h3 className="text-gray-900 text-center" style={letraSecao}>
-            {sucesso ? 'Importação concluída!' : 'Importação concluída com avisos'}
+            Importação concluída com avisos
           </h3>
         </div>
 

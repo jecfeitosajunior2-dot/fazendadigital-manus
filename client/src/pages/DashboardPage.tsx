@@ -15,7 +15,7 @@ import {
 import AppLayout from "@/components/AppLayout";
 import FazendaOverviewSelect from "@/components/FazendaOverviewSelect";
 import { trpc } from "@/lib/trpc";
-import { FINANCEIRO_CAIXA_OFICIAL_PATH, FINANCEIRO_VISAO_GERAL_PATH } from "@/lib/financeiroNavegacao";
+import { FINANCEIRO_CAIXA_OFICIAL_PATH } from "@/lib/financeiroNavegacao";
 import { formatarValorRelatorioV2 } from "@/lib/financeiroRelatoriosExport";
 import {
   COMPRA_VENDA_COMPRAS_PATH,
@@ -410,7 +410,7 @@ export default function DashboardPage() {
               titulo="Lançamentos pendentes"
               severidade="info"
               itens={painel.alertas.pendentes}
-              onClick={() => setLocation(FINANCEIRO_VISAO_GERAL_PATH)}
+              onClick={() => setLocation(FINANCEIRO_CAIXA_OFICIAL_PATH)}
             />
           </div>
         )}

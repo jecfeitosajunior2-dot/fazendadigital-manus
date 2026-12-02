@@ -1,7 +1,7 @@
 /**
  * Importação/exportação de benfeitorias.
  * Importação segue a planilha padrão:
- * Fazenda → Nome → Tipo → Estado → Ano → Valor → Vida útil → Observações.
+ * Fazenda → Nome → Tipo → Estado → Ano → Valor.
  */
 
 import { BENFEITORIA_LISTAGEM_COLUNAS } from "./benfeitoriaCampos";
@@ -64,22 +64,6 @@ export const COLUNAS_IMPORTACAO: ColunaImportacao[] = [
     descricao: "Valor em reais — digite como texto, ex: 150.000,00 ou 150000",
     exemplo: "150.000,00",
   },
-  {
-    key: "vidaUtil",
-    label: "Vida útil",
-    obrigatorio: false,
-    largura: 12,
-    descricao: "Vida útil estimada em anos",
-    exemplo: "15",
-  },
-  {
-    key: "observacoes",
-    label: "Observações",
-    obrigatorio: false,
-    largura: 28,
-    descricao: "Observações adicionais",
-    exemplo: "",
-  },
 ];
 
 export function normalizarCabecalho(texto: string): string {
@@ -115,11 +99,8 @@ export const CABECALHO_PARA_CHAVE: Record<string, string> = (() => {
     anoconstrucao: "anoConstrucao",
     ano: "anoConstrucao",
     anodeconstrucao: "anoConstrucao",
-    vidautil: "vidaUtil",
     valorrs: "valor",
     valorestimado: "valor",
-    observacoes: "observacoes",
-    observacao: "observacoes",
   };
   for (const [k, v] of Object.entries(aliases)) {
     map[normalizarCabecalho(k)] = v;

@@ -6,6 +6,7 @@ import { autorizarOperacaoPersistida } from "./cadastroAnimalAutorizado";
 import { consultaEstoqueNaTransacao } from "./consultaEstoqueDb";
 import { recusarSeDeadlockEstoque } from "./estoqueConcorrencia";
 import { isDatabaseUnavailable } from "./localFallbackStore";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 
 export const MSG_MAQUINA_SEM_MYSQL =
   "O cadastro de máquinas precisa do banco. Nada foi gravado no arquivo local.";
@@ -346,6 +347,7 @@ export const maquinasOperacao = {
     const fazendaId = Number(row.fazendaId);
     return correr(async (tx) => {
       const acesso = await autorizar(tx, { ...sessao, permissaoId: "maquinas.criar" }, fazendaId);
+      await exigirFazendaAtiva(tx, fazendaId);
       await pausaTrava();
       const travadas = await travarDaFazenda(tx, acesso.titularUserId, fazendaId);
       recusarDuplicidade(travadas, String(row.nome ?? ""), row.placa as string | null | undefined);
@@ -501,6 +503,7 @@ export const maquinasOperacao = {
     }
     return correr(async (tx) => {
       const acesso = await autorizar(tx, { ...sessao, permissaoId: "maquinas.criar" }, fazendaId);
+      await exigirFazendaAtiva(tx, fazendaId);
       await pausaTrava();
       const travadas = await travarDaFazenda(tx, acesso.titularUserId, fazendaId);
       const vistas = [...travadas];

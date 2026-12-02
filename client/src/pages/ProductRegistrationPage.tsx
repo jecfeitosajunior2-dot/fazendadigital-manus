@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import AppLayout from "@/components/AppLayout";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -292,7 +293,8 @@ export default function ProductRegistrationPage() {
   const nomeParam = searchParams.get("nome")?.trim() ?? "";
   const isEdit = produtoId != null && !isNaN(produtoId) && produtoId > 0;
 
-  const { data: fazendas = [] } = trpc.fazendas.list.useQuery();
+  const { data: fazendasConta = [] } = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasConta);
   const { data: produto, isLoading: loadingProduto } = trpc.estoque.get.useQuery(
     { id: produtoId! },
     { enabled: isEdit }

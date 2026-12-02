@@ -157,3 +157,27 @@ export function eventoRecebimentoEfetivo(
 ): boolean {
   return rotuloSituacaoEventoRecebimento(evento) === "Recebimento";
 }
+
+/** Data do último recebimento que ainda vale nesta parcela. Estorno não conta. Sem recebimento, não há data. */
+export function dataUltimoRecebimentoDaParcela(
+  eventos: ReadonlyArray<Pick<
+    EventoHistoricoPagamentoOficial,
+    "tipo" | "estornadaPorLiquidacaoId" | "dataLiquidacao" | "liquidacaoId" | "alocacoesDesteTitulo"
+  >>,
+  parcelaId: number | null,
+): string | null {
+  if (parcelaId == null) return null;
+  let ultima: { data: string; id: number } | null = null;
+  for (const evento of eventos) {
+    if (!eventoRecebimentoEfetivo(evento)) continue;
+    if (!evento.alocacoesDesteTitulo.some(alocacao => alocacao.parcelaId === parcelaId)) continue;
+    if (
+      !ultima
+      || evento.dataLiquidacao > ultima.data
+      || (evento.dataLiquidacao === ultima.data && evento.liquidacaoId > ultima.id)
+    ) {
+      ultima = { data: evento.dataLiquidacao, id: evento.liquidacaoId };
+    }
+  }
+  return ultima?.data ?? null;
+}

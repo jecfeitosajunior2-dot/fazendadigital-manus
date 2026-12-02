@@ -26,6 +26,8 @@ type ConfirmOptions = {
   onConfirm?: () => void | Promise<void>;
   /** Mensagem exibida quando onConfirm rejeita sem Error.message útil. */
   errorFallbackMessage?: string;
+  /** Aviso sem ação. Mostra só Entendi e não confirma a exclusão. */
+  somenteEntendi?: boolean;
 };
 
 type ConfirmContextValue = (options?: ConfirmOptions) => Promise<boolean | null>;
@@ -75,6 +77,7 @@ export function ConfirmDialogProvider({ children }: { children: ReactNode }) {
     abortOnDismiss = false,
     onConfirm,
     errorFallbackMessage = "Não foi possível concluir a operação. Nenhuma alteração foi realizada.",
+    somenteEntendi = false,
   } = options;
 
   const confirmButtonStyle = (() => {
@@ -182,19 +185,21 @@ export function ConfirmDialogProvider({ children }: { children: ReactNode }) {
               className="rounded-full border-0 bg-gray-100 text-gray-800 shadow-none hover:bg-gray-200 hover:text-gray-900 focus-visible:ring-2 focus-visible:ring-gray-300 focus-visible:ring-offset-2 disabled:opacity-60 disabled:pointer-events-none"
               style={{ minHeight: 44 }}
             >
-              {cancelText}
+              {somenteEntendi ? "Entendi" : cancelText}
             </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={busy}
-              onClick={e => void handleConfirmClick(e)}
-              className="rounded-full text-white hover:opacity-95 focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-60 disabled:pointer-events-none"
-              style={{
-                minHeight: 44,
-                ...confirmButtonStyle,
-              }}
-            >
-              {busy ? "Aguarde..." : confirmText}
-            </AlertDialogAction>
+            {somenteEntendi ? null : (
+              <AlertDialogAction
+                disabled={busy}
+                onClick={e => void handleConfirmClick(e)}
+                className="rounded-full text-white hover:opacity-95 focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-60 disabled:pointer-events-none"
+                style={{
+                  minHeight: 44,
+                  ...confirmButtonStyle,
+                }}
+              >
+                {busy ? "Aguarde..." : confirmText}
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

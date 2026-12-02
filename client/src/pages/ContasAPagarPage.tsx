@@ -14,6 +14,7 @@ import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { formatDateBR, formatDateInputLocal } from "@/lib/date-utils";
 import { cn, formatCurrencyBrl } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import {
   FINANCEIRO_ORIGEM_COMPRA_INSUMOS,
   FINANCEIRO_ORIGEM_MANUTENCAO,
@@ -670,7 +671,7 @@ export default function ContasAPagarPage() {
                 placeholder="Sem fazenda"
                 onChange={fazendaOrigemId => setDespesa(atual => ({ ...atual, fazendaOrigemId }))}
               >
-                {fazendas.map(fazenda => (
+                {fazendasParaLancamento(fazendas).map(fazenda => (
                   <SelectItem key={fazenda.id} value={String(fazenda.id)}>{fazenda.nome}</SelectItem>
                 ))}
               </FormSelect>

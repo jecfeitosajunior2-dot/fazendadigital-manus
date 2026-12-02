@@ -21,7 +21,7 @@ const ITEMS: NavItem[] = [
   { label: "Início", icon: "dashboard", path: "/admin/overview", match: ["/admin"] },
   { label: "Rebanho", icon: "pets", path: "/rebanho/lista-animais", match: ["/rebanho"] },
   { label: "Máquinas", icon: "agriculture", path: "/maquinas/visao-geral", match: ["/maquinas"] },
-  { label: "Financeiro", icon: "account_balance_wallet", path: "/financeiro/visao-geral", match: ["/financeiro", "/compra-venda"] },
+  { label: "Financeiro", icon: "account_balance_wallet", path: "/financeiro/v2/contas", match: ["/financeiro", "/compra-venda"] },
   { label: "Menu", icon: "menu", action: "menu" },
 ];
 

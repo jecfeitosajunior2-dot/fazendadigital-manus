@@ -5,6 +5,7 @@ import { dataCivilParaColunaDate } from "../shared/dataCivil";
 import type { PapelConta, SituacaoUsuario } from "./_core/identidadeSessao";
 import type { LinhaUsuarioCadastro } from "./cadastroAnimalAutorizado";
 import { db } from "./db";
+import { exigirFazendaDosAnimais } from "./fazendaSituacao";
 import type { AtualizacaoDesmama, ConsultaPesagemAnimal, IoPesagemAnimal, NovaPesagem } from "./pesarAnimalAutorizado";
 
 type Transacao = MySqlTransaction<any, any, any, any>;
@@ -181,6 +182,7 @@ function consulta(tx: Transacao): ConsultaPesagemAnimal {
       }));
     },
     async inserirPesagem(row: NovaPesagem) {
+      await exigirFazendaDosAnimais(tx, [row.animalId]);
       const insert = await tx.insert(pesagens).values({
         userId: row.userId,
         animalId: row.animalId,

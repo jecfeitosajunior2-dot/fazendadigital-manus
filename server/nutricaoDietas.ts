@@ -13,6 +13,7 @@ import {
 } from "../shared/nutricaoDietas";
 import { custoMedioFonteTecnica } from "../shared/estoqueCapital";
 import { db as dbPadrao } from "./db";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 import { assertFazendaDoUsuario } from "./manejoContexto";
 import { recusarSeDeadlockEstoque } from "./estoqueConcorrencia";
 import {
@@ -446,6 +447,7 @@ export const nutricaoDietasStore: NutricaoDietasStore = {
     return bancoDietas.transaction(async tx => {
       return fn({
         async insertDieta(row) {
+          await exigirFazendaAtiva(tx, row.fazendaId);
           const result = await tx.insert(nutricaoDietas).values(row);
           const id = Number((result as any)[0]?.insertId ?? (result as any).insertId);
           if (!Number.isFinite(id) || id <= 0) {

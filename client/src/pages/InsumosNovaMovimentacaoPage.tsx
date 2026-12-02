@@ -7,6 +7,7 @@ import { DeleteActionIcon, EditActionIcon, TableIconButton } from "@/components/
 import { FD_PRIMARY, FieldBox, FormDatePicker, FormInput, FormLabel, FormNativeSelect, FormSelect } from "@/components/FormFields";
 import { SelectItem } from "@/components/ui/select";
 import { trpc } from "@/lib/trpc";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { cn } from "@/lib/utils";
 import { formatCurrencyBrl, parseCurrencyBrl } from "@/lib/utils";
 import {
@@ -696,14 +697,12 @@ export default function InsumosNovaMovimentacaoPage() {
     [fornecedores]
   );
 
-  const fazendaOpcoes = useMemo(
-    () => fazendas.map(f => ({ value: String(f.id), label: f.nome })),
-    [fazendas]
-  );
-
   const fazendaDestinoOpcoes = useMemo(
-    () => opcoesEstoqueDestinoTransferencia(fazendaOpcoes, fazendaId),
-    [fazendaOpcoes, fazendaId]
+    () => opcoesEstoqueDestinoTransferencia(
+      fazendasParaLancamento(fazendas).map(f => ({ value: String(f.id), label: f.nome })),
+      fazendaId,
+    ),
+    [fazendas, fazendaId],
   );
 
   useEffect(() => {
@@ -1598,6 +1597,8 @@ export default function InsumosNovaMovimentacaoPage() {
     if (!tipoMov) next.tipoMov = "Selecione o motivo / tipo da operação.";
     if (!fazendaId || !Number(fazendaId)) {
       next.fazenda = "Selecione uma fazenda na tela de Movimentações antes de registrar.";
+    } else if ((isEntrada || isAjuste) && fazendas.find(f => String(f.id) === fazendaId)?.situacao === "inativo") {
+      next.fazenda = "A fazenda está inativa. Dela dá para dar saída ou transferir o estoque que já existe. Reative para entrada e ajuste.";
     }
     if (isTransferencia && !transferenciaPodeSalvarDestino(fazendaId, fazendaDestinoId)) {
       next.fazendaDestino = fazendaDestinoId && fazendaDestinoId === fazendaId

@@ -11,14 +11,6 @@ export const menuItems: MenuItem[] = [
   { label: "Minha conta", icon: "fd_panel_chart", path: "/conta/minha" },
   { label: "Acesso Rápido", icon: "fd_rocket", path: "/primeiro-uso/help" },
   {
-    label: "Fazendas",
-    icon: "fd_farm_land",
-    children: [
-      { label: "Visão Geral", icon: "", path: "/fazendas/visao-geral" },
-      { label: "Benfeitorias", icon: "", path: "/fazendas/benfeitorias" },
-    ],
-  },
-  {
     label: "Rebanho",
     icon: "__calf__",
     children: [
@@ -86,12 +78,10 @@ export const menuItems: MenuItem[] = [
     label: "Financeiro",
     icon: "fd_finance_cycle",
     children: [
-      { label: "Visão Geral", icon: "", path: "/financeiro/visao-geral" },
       { label: "Contas a Receber", icon: "", path: "/financeiro/contas-a-receber" },
       { label: "Contas a Pagar", icon: "", path: "/financeiro/contas-a-pagar" },
       { label: "Caixa e Bancos", icon: "", path: "/financeiro/v2/contas" },
       { label: "Relatórios", icon: "", path: "/financeiro/relatorios" },
-      { label: "Pessoas", icon: "", path: "/financeiro/pessoas" },
     ],
   },
   {

@@ -21,6 +21,7 @@ import type {
   LinhaUsuarioCadastro,
 } from "./cadastroAnimalAutorizado";
 import { db } from "./db";
+import { exigirFazendaAtiva } from "./fazendaSituacao";
 
 type Transacao = MySqlTransaction<any, any, any, any>;
 
@@ -140,6 +141,7 @@ function consulta(tx: Transacao): ConsultaCadastroAnimal {
         .where(eq(lotes.userId, titularUserId));
     },
     async inserirAnimal(row) {
+      await exigirFazendaAtiva(tx, row.fazendaId);
       const result = await tx.insert(animais).values(row);
       const insertedId = Number((result as { insertId?: number }[])[0]?.insertId ?? (result as { insertId?: number }).insertId);
       return insertedId;

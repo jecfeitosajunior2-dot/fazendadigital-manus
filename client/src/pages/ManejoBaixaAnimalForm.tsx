@@ -18,6 +18,7 @@ import {
   FormSelect,
 } from "@/components/FormFields";
 import FazendaOverviewSelect from "@/components/FazendaOverviewSelect";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import {
   FAZENDA_SELECT_PLACEHOLDER,
   ManejoPontualFormShell,
@@ -97,7 +98,7 @@ export function ManejoBaixaAnimalForm() {
   const fazendaDestinoNum = fazendaDestinoId ? Number(fazendaDestinoId) : 0;
   const unicaFazenda = fazendas.length === 1;
   const nomeFazenda = fazendas.find(f => String(f.id) === fazendaId)?.nome;
-  const fazendasDestino = fazendas.filter(f => String(f.id) !== fazendaId);
+  const fazendasDestino = fazendasParaLancamento(fazendas).filter(f => String(f.id) !== fazendaId);
   const lotesDestino = lotes.filter(l => Number(l.fazendaId) === fazendaDestinoNum);
   const loteDestino = lotesDestino.find(l => String(l.id) === loteDestinoId);
 

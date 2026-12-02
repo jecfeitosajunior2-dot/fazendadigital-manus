@@ -35,6 +35,7 @@ import {
 } from '@/components/FormFields';
 import { cn } from '@/lib/utils';
 import { filtrarLotesPorFazenda } from '@/lib/loteFazendaFilter';
+import { fazendasParaLancamento } from '@/lib/fazendasListagem';
 import {
   condicaoCastracaoAposTrocaSexo,
   deveMostrarCondicaoCastracaoCadastro,
@@ -709,7 +710,7 @@ const AnimalFormPage: React.FC = () => {
                       placeholder="Selecione uma Fazenda"
                       required
                       error={!!errors.fazenda}
-                      options={(fazendas ?? []).map(f => ({ value: String(f.id), label: f.nome }))}
+                      options={fazendasParaLancamento(fazendas ?? []).map(f => ({ value: String(f.id), label: f.nome }))}
                     />
                     {errors.fazenda && <p className="text-xs text-red-600 mt-1">{errors.fazenda}</p>}
                   </div>
