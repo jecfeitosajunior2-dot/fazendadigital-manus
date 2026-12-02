@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Paperclip, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import AppLayout from "@/components/AppLayout";
-import { FD_PRIMARY, FormDatePicker, FormInput, FormSelect, formControlFlatCls } from "@/components/FormFields";
+import { FD_PRIMARY, FormDatePicker, FormInput, FormSelect, formCheckboxCls, formControlFlatCls } from "@/components/FormFields";
 import { SelectItem } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { formatDateInputLocal } from "@/lib/date-utils";
@@ -11,26 +11,53 @@ import { trpc } from "@/lib/trpc";
 import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { contasAReceberDetalhePath, filtrosContasAReceberTodasDatas } from "@/lib/contasAReceberListagem";
 import {
+  FORMAS_RECEITA,
+  MAX_ANEXOS_RECEITA,
+  TIPOS_ANEXO_RECEITA,
   MSG_RECEITA_CADASTRADA,
+  MSG_RECEITA_COMPLEMENTO_NAO_ENTROU,
+  MSG_RECEITA_CATEGORIA,
+  MSG_RECEITA_CENTRO,
+  MSG_RECEITA_CENTROS,
   MSG_RECEITA_OCUPADA,
-  aplicarModalidadeReceita,
-  aplicarQuantidadeReceita,
+  MSG_RECEITA_RATEIO,
+  MSG_RECEITA_RATEIO_NAO_ENTROU,
+  ajustarFazendaDaReceita,
+  alternarRateioReceita,
+  MAX_PARCELAS_RECEITA,
+  OPCAO_PARCELAMENTO_MAIS,
+  PARCELA_RECEITA_LIVRE,
+  PARCELAS_RECEITA,
+  aplicarParcelamentoReceita,
+  definirPrimeiroVencimentoReceita,
+  aplicarQuantidadeAcimaReceita,
+  opcaoParcelamentoReceita,
+  porcentagemDaParcela,
+  valorDaPorcentagemParcela,
+  apropriacaoDaReceita,
   caminhoListaApartirDaReceita,
   caminhoNovaFazendaReceita,
   caminhoNovaPessoaReceita,
   caminhoNovaReceita,
+  caminhoRateioCentros,
+  categoriasParaReceita,
+  centrosParaReceita,
   completarReceitaComRetorno,
+  definirPorcentagemDaParte,
+  definirValorNaSequenciaReceita,
+  definirValorDaParte,
   guardarRascunhoReceita,
   lerRascunhoReceita,
   limparRascunhoReceita,
   mensagemErroReceitaManual,
+  nomeCategoriaReceita,
   novaChaveIdempotenciaTituloManual,
   pagadoresAtivosReceita,
+  parteRateioVazia,
   rascunhoReceitaVazio,
   redistribuirParcelasReceita,
   validarReceitaManual,
   type ErrosReceitaManual,
-  type ModalidadeReceitaManual,
   type RascunhoReceitaManual,
 } from "@/lib/contasAReceberReceita";
 
@@ -53,14 +80,61 @@ function textoParecido(valor: string): string {
   return valor.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR").trim();
 }
 
+type LinhaAnexoReceita = {
+  chave: string;
+  tipo: string;
+  nome: string;
+  storagePath: string;
+  tamanho: number | null;
+};
+
+function linhaAnexoVazia(): LinhaAnexoReceita {
+  return {
+    chave: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    tipo: "outros",
+    nome: "",
+    storagePath: "",
+    tamanho: null,
+  };
+}
+
+function linhasIniciaisAnexo(anexos: { nome: string; storagePath: string; tipo: string }[]): LinhaAnexoReceita[] {
+  if (anexos.length === 0) return [linhaAnexoVazia()];
+  return anexos.map(anexo => ({
+    chave: anexo.storagePath,
+    tipo: anexo.tipo || "outros",
+    nome: anexo.nome,
+    storagePath: anexo.storagePath,
+    tamanho: null,
+  }));
+}
+
+function textoTamanhoAnexo(bytes: number): string {
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${Math.max(1, Math.round(kb))} Kb`;
+  const mb = kb / 1024;
+  return `${mb.toFixed(1).replace(".", ",")} Mb`;
+}
+
 export default function ContasAReceberNovaPage() {
   const [, setLocation] = useLocation();
   const search = useSearch();
   const utils = trpc.useUtils();
   const hojeISO = formatDateInputLocal();
-  const [receita, setReceita] = useState<RascunhoReceitaManual>(() => lerRascunhoReceita() ?? rascunhoReceitaVazio(hojeISO));
+  const [receita, setReceita] = useState<RascunhoReceitaManual>(() => {
+    const base = lerRascunhoReceita() ?? rascunhoReceitaVazio(hojeISO);
+    return base.modalidade === "a_definir" ? aplicarParcelamentoReceita(base, "unico") : base;
+  });
   const retornoAplicado = useRef(false);
   const [errosReceita, setErrosReceita] = useState<ErrosReceitaManual>({});
+  const [abaCondicao, setAbaCondicao] = useState<"observacoes" | "anexo">("observacoes");
+  const [linhasAnexo, setLinhasAnexo] = useState<LinhaAnexoReceita[]>(() => linhasIniciaisAnexo(receita.anexos));
+  const [textoMais, setTextoMais] = useState(() => (
+    opcaoParcelamentoReceita(receita) === OPCAO_PARCELAMENTO_MAIS ? String(receita.quantidade) : ""
+  ));
+  const [percentualEditado, setPercentualEditado] = useState<Record<number, string>>({});
+  const linhasAnexoRef = useRef(linhasAnexo);
+  linhasAnexoRef.current = linhasAnexo;
   const chaveReceitaRef = useRef(novaChaveIdempotenciaTituloManual());
   const fazendasQuery = trpc.fazendas.list.useQuery();
   const fazendas = fazendasQuery.data ?? [];
@@ -70,17 +144,21 @@ export default function ContasAReceberNovaPage() {
     () => ({ ...filtrosContasAReceberTodasDatas(hojeISO), pesquisa: pesquisaDaQuery(search) }),
     [hojeISO, search],
   );
-  const criarReceita = trpc.financeiroV2.titulosCreateManual.useMutation({
-    onSuccess: async resultado => {
-      toast.success(MSG_RECEITA_CADASTRADA);
-      chaveReceitaRef.current = novaChaveIdempotenciaTituloManual();
-      await utils.financeiroV2.titulosList.invalidate();
-      limparRascunhoReceita();
-      if (resultado.id) setLocation(contasAReceberDetalhePath(resultado.id, filtros));
-      else setLocation(caminhoListaApartirDaReceita(search));
-    },
-    onError: erro => toast.error(mensagemErroReceitaManual(erro.data?.code, erro.message)),
-  });
+  const criarReceita = trpc.financeiroV2.titulosCreateManual.useMutation();
+  const guardarAnexo = trpc.financeiroV2.receitaAnexoGuardar.useMutation();
+  const apropriarReceita = trpc.financeiroV2.titulosApropriar.useMutation();
+  const categoriasQuery = trpc.financeiroV2.categoriasList.useQuery();
+  const contasQuery = trpc.financeiroV2.contasList.useQuery();
+  const contasAtivas = (contasQuery.data ?? []).filter(conta => conta.ativa);
+  const centrosQuery = trpc.financeiroV2.centrosList.useQuery();
+  const categorias = useMemo(
+    () => categoriasParaReceita(categoriasQuery.data ?? []),
+    [categoriasQuery.data],
+  );
+  const centros = useMemo(
+    () => centrosParaReceita(centrosQuery.data ?? [], receita.fazendaOrigemId),
+    [centrosQuery.data, receita.fazendaOrigemId],
+  );
 
   useEffect(() => {
     limparRascunhoReceita();
@@ -100,9 +178,72 @@ export default function ContasAReceberNovaPage() {
     }));
   }, [fazendasAtivas, fazendasQuery.isLoading, pagadores, pessoasQuery.isLoading, search]);
 
+  useEffect(() => {
+    if (centrosQuery.isLoading) return;
+    setReceita(atual => ajustarFazendaDaReceita(atual, atual.fazendaOrigemId, centrosQuery.data ?? []));
+  }, [centrosQuery.data, centrosQuery.isLoading]);
+
   const sairParaCadastro = (caminho: string) => {
     guardarRascunhoReceita(receita);
     setLocation(caminho);
+  };
+
+  const publicarLinhasAnexo = (linhas: LinhaAnexoReceita[]) => {
+    setLinhasAnexo(linhas);
+    setReceita(atual => ({
+      ...atual,
+      anexos: linhas
+        .filter(linha => linha.storagePath)
+        .slice(0, MAX_ANEXOS_RECEITA)
+        .map(linha => ({ nome: linha.nome, storagePath: linha.storagePath, tipo: linha.tipo || "outros" })),
+    }));
+  };
+
+  const escolherArquivoDaLinha = async (chave: string, lista: FileList | null) => {
+    const arquivo = lista?.[0];
+    if (!arquivo) return;
+    try {
+      const dados = await new Promise<string>((resolve, reject) => {
+        const leitor = new FileReader();
+        leitor.onload = () => {
+          const texto = String(leitor.result ?? "");
+          resolve(texto.includes(",") ? texto.slice(texto.indexOf(",") + 1) : texto);
+        };
+        leitor.onerror = () => reject(leitor.error);
+        leitor.readAsDataURL(arquivo);
+      });
+      const salvo = await guardarAnexo.mutateAsync({ nome: arquivo.name, mime: arquivo.type, dados });
+      publicarLinhasAnexo(linhasAnexoRef.current.map(linha => (
+        linha.chave === chave
+          ? { ...linha, nome: salvo.nome, storagePath: salvo.storagePath, tamanho: arquivo.size }
+          : linha
+      )));
+    } catch (erro) {
+      const falha = erro as { message?: string };
+      toast.error(falha.message || "Não foi possível guardar o anexo.");
+    }
+  };
+
+  const limparArquivoDaLinha = (chave: string) => {
+    publicarLinhasAnexo(linhasAnexo.map(linha => (
+      linha.chave === chave ? { ...linha, nome: "", storagePath: "", tamanho: null } : linha
+    )));
+  };
+
+  const fecharLinhaAnexo = (chave: string) => {
+    if (linhasAnexo.length <= 1) {
+      publicarLinhasAnexo([{ ...linhaAnexoVazia(), chave }]);
+      return;
+    }
+    publicarLinhasAnexo(linhasAnexo.filter(linha => linha.chave !== chave));
+  };
+
+  const adicionarLinhaAnexo = () => {
+    if (linhasAnexo.length >= MAX_ANEXOS_RECEITA) {
+      toast.error("Dá para anexar até 5 arquivos.");
+      return;
+    }
+    publicarLinhasAnexo([...linhasAnexo, linhaAnexoVazia()]);
   };
 
   const voltar = () => {
@@ -110,8 +251,16 @@ export default function ContasAReceberNovaPage() {
     setLocation(caminhoListaApartirDaReceita(search));
   };
 
-  const enviarReceita = () => {
-    if (criarReceita.isPending) {
+  const salvando = criarReceita.isPending || apropriarReceita.isPending || guardarAnexo.isPending;
+  const avisoRateio = errosReceita.geral === MSG_RECEITA_RATEIO
+    || errosReceita.geral === MSG_RECEITA_CATEGORIA
+    || errosReceita.geral === MSG_RECEITA_CENTRO
+    || errosReceita.geral === MSG_RECEITA_CENTROS
+    ? errosReceita.geral
+    : undefined;
+
+  const enviarReceita = async () => {
+    if (salvando) {
       toast.error(MSG_RECEITA_OCUPADA);
       return;
     }
@@ -121,7 +270,37 @@ export default function ContasAReceberNovaPage() {
       return;
     }
     setErrosReceita({});
-    criarReceita.mutate({ ...validado.payload, idempotencyKey: chaveReceitaRef.current });
+    try {
+      const resultado = await criarReceita.mutateAsync({
+        ...validado.payload,
+        formaPagamento: receita.formaPagamento || null,
+        contaRecebimentoId: receita.contaRecebimentoId ? Number(receita.contaRecebimentoId) : null,
+        anexos: receita.anexos,
+        idempotencyKey: chaveReceitaRef.current,
+      });
+      const itens = apropriacaoDaReceita(receita);
+      let rateioFalhou = false;
+      if (resultado.id && itens.length > 0) {
+        try {
+          await apropriarReceita.mutateAsync({ tituloId: resultado.id, itens });
+        } catch {
+          rateioFalhou = true;
+        }
+      }
+      const complementoFalhou = (receita.formaPagamento && resultado.formaSalva === false)
+        || (receita.contaRecebimentoId && resultado.contaSalva === false)
+        || (receita.anexos.length > 0 && resultado.anexosSalvos !== receita.anexos.length);
+      if (rateioFalhou) toast.error(MSG_RECEITA_RATEIO_NAO_ENTROU);
+      else if (complementoFalhou) toast.error(MSG_RECEITA_COMPLEMENTO_NAO_ENTROU);
+      else toast.success(MSG_RECEITA_CADASTRADA);
+      chaveReceitaRef.current = novaChaveIdempotenciaTituloManual();
+      await utils.financeiroV2.titulosList.invalidate();
+      limparRascunhoReceita();
+      setLocation(resultado.id ? contasAReceberDetalhePath(resultado.id, filtros) : caminhoListaApartirDaReceita(search));
+    } catch (erro) {
+      const falha = erro as { data?: { code?: string }; message?: string };
+      toast.error(mensagemErroReceitaManual(falha.data?.code, falha.message));
+    }
   };
 
   return (
@@ -171,7 +350,7 @@ export default function ContasAReceberNovaPage() {
                   placeholder="Digite a fazenda"
                   opcoes={fazendasAtivas.map(fazenda => ({ id: String(fazenda.id), nome: fazenda.nome }))}
                   cadastrarRotulo="Cadastrar fazenda"
-                  onChange={fazendaOrigemId => setReceita(atual => ({ ...atual, fazendaOrigemId }))}
+                  onChange={fazendaOrigemId => setReceita(atual => ajustarFazendaDaReceita(atual, fazendaOrigemId, centrosQuery.data ?? []))}
                   onCadastrar={() => sairParaCadastro(caminhoNovaFazendaReceita(caminhoNovaReceita(search)))}
                 />
               </Campo>
@@ -185,7 +364,7 @@ export default function ContasAReceberNovaPage() {
                 />
               </Campo>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_180px]">
               <Campo label="Descrição" erro={errosReceita.descricao}>
                 <FormInput
                   variant="light"
@@ -195,112 +374,459 @@ export default function ContasAReceberNovaPage() {
                   onChange={descricao => setReceita(atual => ({ ...atual, descricao }))}
                 />
               </Campo>
+              <Campo label="Centro de custo">
+                <CampoBusca
+                  value={receita.centroCustoId}
+                  placeholder="Digite o centro de custo"
+                  opcoes={centros.map(centro => ({ id: String(centro.id), nome: centro.nome }))}
+                  onChange={centroCustoId => setReceita(atual => ({ ...atual, centroCustoId }))}
+                />
+              </Campo>
               <Campo label="Valor total" erro={errosReceita.valorOriginal}>
-                <FormInput
-                  variant="light"
+                <CampoValor
                   required
-                  inputMode="decimal"
                   value={receita.valorOriginal}
                   invalid={Boolean(errosReceita.valorOriginal)}
-                  onChange={valorOriginal => setReceita(atual => redistribuirParcelasReceita({ ...atual, valorOriginal }))}
+                  onChange={valorOriginal => {
+                    setPercentualEditado({});
+                    setReceita(atual => {
+                      const proximo = redistribuirParcelasReceita({ ...atual, valorOriginal });
+                      return {
+                        ...proximo,
+                        partes: proximo.partes.map(parte => definirValorDaParte(parte, parte.valor, valorOriginal)),
+                      };
+                    });
+                  }}
                 />
               </Campo>
             </div>
+            <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_180px]">
+              <Campo label="Categoria">
+                <CampoBusca
+                  value={receita.categoriaId}
+                  placeholder="Digite a categoria"
+                  opcoes={categorias.map(categoria => ({
+                    id: String(categoria.id),
+                    nome: nomeCategoriaReceita(categoria, categoriasQuery.data ?? []),
+                  }))}
+                  onChange={categoriaId => setReceita(atual => ({ ...atual, categoriaId }))}
+                />
+              </Campo>
+              <label className="flex h-[34px] items-center gap-2 text-[13px] text-gray-700">
+                <input
+                  type="checkbox"
+                  className={formCheckboxCls}
+                  checked={receita.rateio}
+                  onChange={evento => setReceita(atual => alternarRateioReceita(atual, evento.target.checked))}
+                />
+                Habilitar rateio
+              </label>
+            </div>
+            {receita.rateio ? (
+              <div className="space-y-4 border-t border-gray-200 pt-4">
+                {receita.partes.map((parte, indice) => (
+                  <div key={indice} className="space-y-3">
+                    <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-[minmax(0,1fr)_150px_110px_minmax(0,1fr)_auto]">
+                      <Campo label="Categoria">
+                        <CampoBusca
+                          value={parte.categoriaId}
+                          placeholder="Digite a categoria"
+                          opcoes={categorias.map(categoria => ({
+                            id: String(categoria.id),
+                            nome: nomeCategoriaReceita(categoria, categoriasQuery.data ?? []),
+                          }))}
+                          onChange={categoriaId => setReceita(atual => ({
+                            ...atual,
+                            partes: atual.partes.map((item, posicao) => posicao === indice ? { ...item, categoriaId } : item),
+                          }))}
+                        />
+                      </Campo>
+                      <Campo label="Valor">
+                        <CampoValor
+                          value={parte.valor}
+                          onChange={valor => setReceita(atual => ({
+                            ...atual,
+                            partes: atual.partes.map((item, posicao) => posicao === indice
+                              ? definirValorDaParte(item, valor, atual.valorOriginal)
+                              : item),
+                          }))}
+                        />
+                      </Campo>
+                      <Campo label="Porcentagem">
+                        <div className={cn(formControlFlatCls, "flex items-center gap-1 bg-white")}>
+                          <input
+                            inputMode="decimal"
+                            value={parte.porcentagem}
+                            aria-label="Porcentagem"
+                            className="w-full min-w-0 flex-1 bg-transparent border-0 outline-none p-0 text-[13px] text-gray-800"
+                            onChange={evento => {
+                              const porcentagem = evento.target.value;
+                              setReceita(atual => ({
+                                ...atual,
+                                partes: atual.partes.map((item, posicao) => posicao === indice
+                                  ? definirPorcentagemDaParte(item, porcentagem, atual.valorOriginal)
+                                  : item),
+                              }));
+                            }}
+                          />
+                          <span className="text-[13px] text-gray-500">%</span>
+                        </div>
+                      </Campo>
+                      {parte.ratearCentros ? (
+                        <Campo label="Centro de custo">
+                          <div className={cn(formControlFlatCls, "flex items-center bg-gray-50 text-[13px] text-gray-700")}>
+                            {parte.centros.length} centros
+                          </div>
+                        </Campo>
+                      ) : (
+                        <Campo label="Centro de custo">
+                          <CampoBusca
+                            value={parte.centroCustoId}
+                            placeholder="Digite o centro de custo"
+                            opcoes={centros.map(centro => ({ id: String(centro.id), nome: centro.nome }))}
+                            onChange={centroCustoId => setReceita(atual => ({
+                              ...atual,
+                              partes: atual.partes.map((item, posicao) => posicao === indice ? { ...item, centroCustoId } : item),
+                            }))}
+                          />
+                        </Campo>
+                      )}
+                      <div className="flex h-[34px] items-center gap-2">
+                        <button
+                          type="button"
+                          className="text-[13px] font-semibold"
+                          style={{ color: FD_PRIMARY }}
+                          onClick={() => sairParaCadastro(caminhoRateioCentros(indice, search))}
+                        >
+                          Ratear centros
+                        </button>
+                        {receita.partes.length > 1 ? (
+                          <button
+                            type="button"
+                            aria-label="Fechar categoria"
+                            className="text-[13px] font-semibold text-gray-500 hover:text-gray-800"
+                            onClick={() => setReceita(atual => ({
+                              ...atual,
+                              partes: atual.partes.filter((_, posicao) => posicao !== indice),
+                            }))}
+                          >
+                            X
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="text-[13px] font-semibold"
+                  style={{ color: FD_PRIMARY }}
+                  onClick={() => setReceita(atual => ({ ...atual, partes: [...atual.partes, parteRateioVazia()] }))}
+                >
+                  Adicionar categoria
+                </button>
+                {avisoRateio ? <p className="text-[12px] text-red-600">{avisoRateio}</p> : null}
+              </div>
+            ) : null}
           </div>
           <div className="bg-white border border-gray-200 rounded shadow-sm px-5 py-5 space-y-4">
             <h2 className="text-[#4ECDC4]" style={{ fontFamily: "Inter, sans-serif", fontSize: "16px", fontWeight: 600 }}>
               Condição de pagamento
             </h2>
-            <Campo label="Condição de recebimento">
-              <FormSelect
-                variant="light"
-                value={receita.modalidade}
-                onChange={modalidade => setReceita(atual => aplicarModalidadeReceita(atual, modalidade as ModalidadeReceitaManual))}
-              >
-                <SelectItem value="unico">Recebimento único</SelectItem>
-                <SelectItem value="parcelado">Parcelado</SelectItem>
-                <SelectItem value="a_definir">Definir vencimentos depois</SelectItem>
-              </FormSelect>
-            </Campo>
-            {receita.modalidade === "parcelado" ? (
-              <Campo label="Quantidade de parcelas" erro={errosReceita.quantidade}>
-                <FormInput
+            <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-[minmax(0,1fr)_180px_minmax(0,1fr)_minmax(0,1.2fr)]">
+              <Campo label="Parcelamento">
+                <FormSelect
                   variant="light"
-                  inputMode="numeric"
-                  value={String(receita.quantidade || "")}
-                  invalid={Boolean(errosReceita.quantidade)}
-                  onChange={quantidade => setReceita(atual => aplicarQuantidadeReceita(atual, Number(quantidade) || 2))}
+                  value={opcaoParcelamentoReceita(receita)}
+                  onChange={opcao => {
+                    if (opcao === OPCAO_PARCELAMENTO_MAIS) setTextoMais(String(PARCELA_RECEITA_LIVRE));
+                    setPercentualEditado({});
+                    setReceita(atual => aplicarParcelamentoReceita(atual, opcao));
+                  }}
+                >
+                  <SelectItem value="avista">À vista</SelectItem>
+                  <SelectItem value="1">1x</SelectItem>
+                  {PARCELAS_RECEITA.map(vezes => (
+                    <SelectItem key={vezes} value={String(vezes)}>{vezes}x</SelectItem>
+                  ))}
+                  <SelectItem value={OPCAO_PARCELAMENTO_MAIS}>Mais de 12x</SelectItem>
+                </FormSelect>
+              </Campo>
+              {receita.modalidade !== "a_definir" && receita.linhas[0] ? (
+                <Campo label={receita.modalidade === "parcelado" ? "1º Vencimento" : "Vencimento"} erro={errosReceita.linhas?.[receita.linhas[0].numero]?.vencimento}>
+                  <FormDatePicker
+                    variant="light"
+                    required
+                    value={receita.linhas[0].vencimento}
+                    invalid={Boolean(errosReceita.linhas?.[receita.linhas[0].numero]?.vencimento)}
+                    onChange={vencimento => setReceita(atual => definirPrimeiroVencimentoReceita(atual, vencimento))}
+                  />
+                </Campo>
+              ) : <div />}
+              <Campo label="Forma de pagamento">
+                <FormSelect
+                  variant="light"
+                  placeholder="Selecione"
+                  value={receita.formaPagamento}
+                  onChange={forma => setReceita(atual => ({ ...atual, formaPagamento: forma === "nenhuma" ? "" : forma }))}
+                >
+                  <SelectItem value="nenhuma">Selecione</SelectItem>
+                  {FORMAS_RECEITA.map(forma => (
+                    <SelectItem key={forma.id} value={forma.id}>{forma.nome}</SelectItem>
+                  ))}
+                </FormSelect>
+              </Campo>
+              <Campo label="Conta de recebimento">
+                <CampoBusca
+                  value={receita.contaRecebimentoId}
+                  placeholder="Digite a conta"
+                  opcoes={contasAtivas.map(conta => ({ id: String(conta.id), nome: conta.nome }))}
+                  onChange={contaRecebimentoId => setReceita(atual => ({ ...atual, contaRecebimentoId }))}
                 />
               </Campo>
-            ) : null}
-            {receita.modalidade !== "a_definir" ? receita.linhas.map(linha => (
-              <div key={linha.numero} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Campo
-                  label={receita.modalidade === "unico" ? "Vencimento" : `Parcela ${linha.numero} — valor`}
-                  erro={receita.modalidade === "unico"
-                    ? errosReceita.linhas?.[linha.numero]?.vencimento
-                    : errosReceita.linhas?.[linha.numero]?.valor}
-                >
-                  {receita.modalidade === "unico" ? (
-                    <FormDatePicker
-                      variant="light"
-                      required
-                      value={linha.vencimento}
-                      invalid={Boolean(errosReceita.linhas?.[linha.numero]?.vencimento)}
-                      onChange={vencimento => setReceita(atual => ({
-                        ...atual,
-                        linhas: atual.linhas.map(item => item.numero === linha.numero ? { ...item, vencimento } : item),
-                      }))}
-                    />
-                  ) : (
-                    <FormInput
-                      variant="light"
-                      inputMode="decimal"
-                      value={linha.valor}
-                      invalid={Boolean(errosReceita.linhas?.[linha.numero]?.valor)}
-                      onChange={valor => setReceita(atual => ({
-                        ...atual,
-                        linhas: atual.linhas.map(item => item.numero === linha.numero ? { ...item, valor } : item),
-                      }))}
-                    />
-                  )}
+            </div>
+            {opcaoParcelamentoReceita(receita) === OPCAO_PARCELAMENTO_MAIS ? (
+              <div className="w-[180px] max-w-full">
+                <Campo label="Quantidade">
+                  <FormInput
+                    variant="light"
+                    inputMode="numeric"
+                    value={textoMais}
+                    onChange={valor => {
+                      const digits = valor.replace(/\D/g, "").slice(0, 2);
+                      if (digits !== "" && Number(digits) > MAX_PARCELAS_RECEITA) return;
+                      setTextoMais(digits);
+                      setPercentualEditado({});
+                      const quantidade = Number(digits);
+                      if (quantidade >= PARCELA_RECEITA_LIVRE && quantidade <= MAX_PARCELAS_RECEITA) {
+                        setReceita(atual => aplicarQuantidadeAcimaReceita(atual, quantidade));
+                      }
+                    }}
+                    onBlur={valor => {
+                      const quantidade = Number(String(valor).replace(/\D/g, ""));
+                      const ajustada = quantidade > MAX_PARCELAS_RECEITA
+                        ? MAX_PARCELAS_RECEITA
+                        : quantidade >= PARCELA_RECEITA_LIVRE
+                          ? quantidade
+                          : PARCELA_RECEITA_LIVRE;
+                      setTextoMais(String(ajustada));
+                      setPercentualEditado({});
+                      setReceita(atual => aplicarQuantidadeAcimaReceita(atual, ajustada));
+                    }}
+                  />
+                  <span className="mt-1 block text-[12px] text-gray-500">De {PARCELA_RECEITA_LIVRE} até {MAX_PARCELAS_RECEITA}</span>
                 </Campo>
-                {receita.modalidade === "unico" ? (
-                  <Campo label="Valor da parcela" erro={errosReceita.linhas?.[linha.numero]?.valor}>
-                    <FormInput variant="light" readOnly value={linha.valor} />
-                  </Campo>
-                ) : (
-                  <Campo label={`Vencimento ${linha.numero}`} erro={errosReceita.linhas?.[linha.numero]?.vencimento}>
-                    <FormDatePicker
-                      variant="light"
-                      required
-                      value={linha.vencimento}
-                      invalid={Boolean(errosReceita.linhas?.[linha.numero]?.vencimento)}
-                      onChange={vencimento => setReceita(atual => ({
-                        ...atual,
-                        linhas: atual.linhas.map(item => item.numero === linha.numero ? { ...item, vencimento } : item),
-                      }))}
-                    />
-                  </Campo>
-                )}
               </div>
-            )) : (
-              <p className="text-[13px] text-gray-500">O vencimento pode ser definido depois, no detalhe. Enquanto isso, a receita não aceita recebimento.</p>
-            )}
-            <Campo label="Observações (opcional)">
-              <FormInput
-                variant="light"
+            ) : null}
+            {receita.modalidade === "parcelado" && receita.linhas.length > 1 ? (
+              <div className="space-y-3">
+                <h2 className="text-[#4ECDC4]" style={{ fontFamily: "Inter, sans-serif", fontSize: "16px", fontWeight: 600 }}>
+                  Parcelas
+                </h2>
+                <div className="hidden gap-4 text-[13px] font-medium text-gray-700 sm:grid sm:grid-cols-[52px_180px_180px_140px]" style={{ fontFamily: "Inter, sans-serif" }}>
+                  <span>Parcela</span>
+                  <span>Vencimento</span>
+                  <span>Valor</span>
+                  <span>Porcentagem</span>
+                </div>
+                {receita.linhas.map(linha => (
+                  <div key={linha.numero} className="grid grid-cols-1 items-start gap-4 sm:grid-cols-[52px_180px_180px_140px]">
+                    <div>
+                      <span className="mb-1.5 block text-[13px] font-medium text-gray-700 sm:hidden">Parcela</span>
+                      <div className="flex h-[34px] items-center text-[13px] font-semibold text-gray-800">{linha.numero}</div>
+                    </div>
+                    <div>
+                      <span className="mb-1.5 block text-[13px] font-medium text-gray-700 sm:hidden">Vencimento</span>
+                      <FormDatePicker
+                        variant="light"
+                        required
+                        value={linha.vencimento}
+                        invalid={Boolean(errosReceita.linhas?.[linha.numero]?.vencimento)}
+                        onChange={vencimento => setReceita(atual => (
+                          linha.numero === 1
+                            ? definirPrimeiroVencimentoReceita(atual, vencimento)
+                            : {
+                              ...atual,
+                              linhas: atual.linhas.map(item => item.numero === linha.numero ? { ...item, vencimento } : item),
+                            }
+                        ))}
+                      />
+                      {errosReceita.linhas?.[linha.numero]?.vencimento ? (
+                        <span className="mt-1 block text-[12px] text-red-600">{errosReceita.linhas[linha.numero]?.vencimento}</span>
+                      ) : null}
+                    </div>
+                    <div>
+                      <span className="mb-1.5 block text-[13px] font-medium text-gray-700 sm:hidden">Valor</span>
+                      <CampoValor
+                        value={linha.valor}
+                        invalid={Boolean(errosReceita.linhas?.[linha.numero]?.valor)}
+                        onChange={valor => {
+                          setPercentualEditado(atual => {
+                            const proximo = { ...atual };
+                            for (const item of receita.linhas) {
+                              if (item.numero >= linha.numero) delete proximo[item.numero];
+                            }
+                            return proximo;
+                          });
+                          setReceita(atual => definirValorNaSequenciaReceita(atual, linha.numero, valor));
+                        }}
+                      />
+                      {errosReceita.linhas?.[linha.numero]?.valor ? (
+                        <span className="mt-1 block text-[12px] text-red-600">{errosReceita.linhas[linha.numero]?.valor}</span>
+                      ) : null}
+                    </div>
+                    <div>
+                      <span className="mb-1.5 block text-[13px] font-medium text-gray-700 sm:hidden">Porcentagem</span>
+                      <div className={cn(formControlFlatCls, "flex items-center gap-1 bg-white")}>
+                        <input
+                          inputMode="decimal"
+                          value={percentualEditado[linha.numero] ?? porcentagemDaParcela(linha.valor, receita.valorOriginal)}
+                          aria-label={`Porcentagem da parcela ${linha.numero}`}
+                          className="w-full min-w-0 flex-1 bg-transparent border-0 outline-none p-0 text-[13px] text-gray-800"
+                          onChange={evento => {
+                            const porcentagem = evento.target.value;
+                            setPercentualEditado(atual => {
+                              const proximo = { ...atual, [linha.numero]: porcentagem };
+                              for (const item of receita.linhas) {
+                                if (item.numero > linha.numero) delete proximo[item.numero];
+                              }
+                              return proximo;
+                            });
+                            const valor = valorDaPorcentagemParcela(porcentagem, receita.valorOriginal);
+                            if (valor == null) return;
+                            setReceita(atual => definirValorNaSequenciaReceita(atual, linha.numero, valor));
+                          }}
+                        />
+                        <span className="text-[13px] text-gray-500">%</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            <div className="flex gap-6 border-b border-gray-200">
+              <button
+                type="button"
+                className={`pb-2 text-[13px] font-semibold ${abaCondicao === "observacoes" ? "border-b-2 border-[#4ECDC4] text-[#4ECDC4]" : "text-gray-500"}`}
+                onClick={() => setAbaCondicao("observacoes")}
+              >
+                Observações
+              </button>
+              <button
+                type="button"
+                className={`pb-2 text-[13px] font-semibold ${abaCondicao === "anexo" ? "border-b-2 border-[#4ECDC4] text-[#4ECDC4]" : "text-gray-500"}`}
+                onClick={() => setAbaCondicao("anexo")}
+              >
+                Anexo
+              </button>
+            </div>
+            {abaCondicao === "observacoes" ? (
+              <textarea
                 value={receita.observacoes}
-                onChange={observacoes => setReceita(atual => ({ ...atual, observacoes }))}
+                placeholder="Escreva uma observação"
+                rows={4}
+                className="w-full resize-y rounded border border-gray-200 px-3 py-2 text-[13px] text-gray-800 outline-none placeholder:text-gray-400"
+                onChange={evento => setReceita(atual => ({ ...atual, observacoes: evento.target.value }))}
               />
-            </Campo>
-            {errosReceita.geral ? <p className="text-[12px] text-red-600">{errosReceita.geral}</p> : null}
+            ) : (
+              <div className="space-y-3">
+                {linhasAnexo.map((linha, indice) => (
+                  <div key={linha.chave} className="flex flex-wrap items-end gap-3">
+                    {linha.storagePath ? (
+                      <div className="inline-flex h-[34px] max-w-full items-center gap-2 rounded border border-gray-200 bg-white px-3 text-[13px] text-gray-800">
+                        <Paperclip className="h-4 w-4 shrink-0" style={{ color: FD_PRIMARY }} aria-hidden="true" />
+                        <a
+                          href={linha.storagePath}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="max-w-[240px] truncate font-semibold hover:underline"
+                          style={{ color: FD_PRIMARY }}
+                        >
+                          {linha.nome}{linha.tamanho != null ? ` (${textoTamanhoAnexo(linha.tamanho)})` : ""}
+                        </a>
+                        <button
+                          type="button"
+                          aria-label={`Tirar arquivo ${linha.nome}`}
+                          className="text-gray-500 hover:text-gray-800"
+                          onClick={() => limparArquivoDaLinha(linha.chave)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <label
+                        className={`inline-flex h-[34px] items-center gap-2 rounded border border-gray-200 bg-white px-3 text-[13px] font-semibold ${guardarAnexo.isPending ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+                        style={{ color: FD_PRIMARY }}
+                      >
+                        <Paperclip className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        Escolher arquivo
+                        <input
+                          type="file"
+                          accept="application/pdf,image/jpeg,image/png,image/webp"
+                          className="sr-only"
+                          disabled={guardarAnexo.isPending}
+                          onChange={evento => {
+                            void escolherArquivoDaLinha(linha.chave, evento.target.files);
+                            evento.target.value = "";
+                          }}
+                        />
+                      </label>
+                    )}
+                    <div className="w-[220px] max-w-full">
+                      {indice === 0 ? (
+                        <Campo label="Tipo de anexo">
+                          <FormSelect
+                            variant="light"
+                            value={linha.tipo || "outros"}
+                            onChange={tipo => publicarLinhasAnexo(linhasAnexo.map(item => item.chave === linha.chave ? { ...item, tipo } : item))}
+                          >
+                            {TIPOS_ANEXO_RECEITA.map(tipo => (
+                              <SelectItem key={tipo.id} value={tipo.id}>{tipo.nome}</SelectItem>
+                            ))}
+                          </FormSelect>
+                        </Campo>
+                      ) : (
+                        <FormSelect
+                          variant="light"
+                          value={linha.tipo || "outros"}
+                          onChange={tipo => publicarLinhasAnexo(linhasAnexo.map(item => item.chave === linha.chave ? { ...item, tipo } : item))}
+                        >
+                          {TIPOS_ANEXO_RECEITA.map(tipo => (
+                            <SelectItem key={tipo.id} value={tipo.id}>{tipo.nome}</SelectItem>
+                          ))}
+                        </FormSelect>
+                      )}
+                    </div>
+                    {linhasAnexo.length > 1 ? (
+                      <button
+                        type="button"
+                        aria-label={linha.nome ? `Fechar anexo ${linha.nome}` : "Fechar linha"}
+                        className="mb-1.5 text-[13px] text-gray-500 hover:text-gray-800"
+                        onClick={() => fecharLinhaAnexo(linha.chave)}
+                      >
+                        X
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="text-[13px] font-semibold disabled:opacity-50"
+                  style={{ color: FD_PRIMARY }}
+                  disabled={guardarAnexo.isPending || linhasAnexo.length >= MAX_ANEXOS_RECEITA}
+                  onClick={adicionarLinhaAnexo}
+                >
+                  Adicionar arquivo
+                </button>
+              </div>
+            )}
+            {errosReceita.geral && !avisoRateio ? <p className="text-[12px] text-red-600">{errosReceita.geral}</p> : null}
           </div>
           <div className="pt-4 flex justify-end gap-3">
             <button
               type="button"
               onClick={voltar}
-              disabled={criarReceita.isPending}
+              disabled={salvando}
               className="px-6 py-2 rounded-full uppercase tracking-wide bg-white border border-gray-300 text-gray-800 hover:bg-gray-50 disabled:opacity-50"
               style={{ fontFamily: "Inter, sans-serif", fontSize: "14px", fontWeight: 600 }}
             >
@@ -308,11 +834,11 @@ export default function ContasAReceberNovaPage() {
             </button>
             <button
               type="submit"
-              disabled={criarReceita.isPending}
+              disabled={salvando}
               className="px-6 py-2 rounded-full uppercase tracking-wide text-gray-800 hover:opacity-90 disabled:opacity-50"
               style={{ backgroundColor: FD_PRIMARY, fontFamily: "Inter, sans-serif", fontSize: "14px", fontWeight: 600 }}
             >
-              {criarReceita.isPending ? "Salvando..." : "Cadastrar receita"}
+              {salvando ? "Salvando..." : "Cadastrar receita"}
             </button>
           </div>
         </form>
@@ -321,7 +847,7 @@ export default function ContasAReceberNovaPage() {
   );
 }
 
-function CampoBusca({
+export function CampoBusca({
   opcoes,
   value,
   onChange,
@@ -334,8 +860,8 @@ function CampoBusca({
   opcoes: { id: string; nome: string }[];
   value: string;
   onChange: (id: string) => void;
-  onCadastrar: () => void;
-  cadastrarRotulo: string;
+  onCadastrar?: () => void;
+  cadastrarRotulo?: string;
   placeholder: string;
   required?: boolean;
   invalid?: boolean;
@@ -417,7 +943,7 @@ function CampoBusca({
               <li className="px-3 py-2 text-[12px] text-gray-500">Nenhum cadastro com esse nome.</li>
             ) : null}
           </ul>
-          {mostrarCadastro ? (
+          {mostrarCadastro && onCadastrar && cadastrarRotulo ? (
             <button
               type="button"
               className="w-full border-t border-gray-100 px-3 py-2 text-left text-[13px] font-semibold hover:bg-gray-50"
@@ -434,7 +960,38 @@ function CampoBusca({
   );
 }
 
-function Campo({ label, erro, children }: { label: string; erro?: string; children: ReactNode }) {
+function CampoValor({
+  value,
+  onChange,
+  invalid,
+  required,
+}: {
+  value: string;
+  onChange: (valor: string) => void;
+  invalid?: boolean;
+  required?: boolean;
+}) {
+  return (
+    <div className={cn(
+      formControlFlatCls,
+      "flex items-center gap-1 bg-white",
+      required && !invalid && "border-l-[3px] border-l-[#4ECDC4]",
+      invalid && "border-red-500 border-l-[3px] border-l-red-500",
+    )}>
+      <span className="shrink-0 text-[13px] text-gray-500">R$</span>
+      <input
+        inputMode="decimal"
+        value={value}
+        placeholder="0,00"
+        aria-invalid={invalid || undefined}
+        className="w-full min-w-0 flex-1 bg-transparent border-0 outline-none p-0 text-[13px] text-gray-800 placeholder:text-gray-400"
+        onChange={evento => onChange(evento.target.value)}
+      />
+    </div>
+  );
+}
+
+export function Campo({ label, erro, children }: { label: string; erro?: string; children: ReactNode }) {
   return (
     <div className="block min-w-0">
       <span className="mb-1.5 block text-[13px] font-medium text-gray-700" style={{ fontFamily: "Inter, sans-serif" }}>{label}</span>

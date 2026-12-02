@@ -43,11 +43,12 @@ import ContasAPagarPage from "./pages/ContasAPagarPage";
 import ContasAPagarDetalhePage from "./pages/ContasAPagarDetalhePage";
 import ContasAReceberPage from "./pages/ContasAReceberPage";
 import ContasAReceberNovaPage from "./pages/ContasAReceberNovaPage";
+import ContasAReceberRateioPage from "./pages/ContasAReceberRateioPage";
 import ContasAReceberDetalhePage from "./pages/ContasAReceberDetalhePage";
 import ContasFinanceirasV2Page from "./pages/ContasFinanceirasV2Page";
 import { FINANCEIRO_CONTAS_A_PAGAR_PATH } from "./lib/contasAPagarListagem";
 import { FINANCEIRO_CONTAS_A_RECEBER_PATH } from "./lib/contasAReceberListagem";
-import { FINANCEIRO_CONTAS_A_RECEBER_NOVA_PATH } from "./lib/contasAReceberReceita";
+import { FINANCEIRO_CONTAS_A_RECEBER_NOVA_PATH, FINANCEIRO_CONTAS_A_RECEBER_RATEIO_PATH } from "./lib/contasAReceberReceita";
 import { FINANCEIRO_CONTAS_V2_PATH } from "./lib/contasFinanceirasV2";
 import NutricaoVisaoGeralPage from "./pages/NutricaoVisaoGeralPage";
 import NutricaoDietasListPage from "./pages/NutricaoDietasListPage";
@@ -244,6 +245,7 @@ function ProtectedRoutes() {
       <Route path="/financeiro/visao-geral" component={() => <RedirectTo to={FINANCEIRO_CONTAS_V2_PATH} />} />
       <Route path={`${FINANCEIRO_CONTAS_A_PAGAR_PATH}/:id`} component={ContasAPagarDetalhePage} />
       <Route path={FINANCEIRO_CONTAS_A_PAGAR_PATH} component={ContasAPagarPage} />
+      <Route path={FINANCEIRO_CONTAS_A_RECEBER_RATEIO_PATH} component={ContasAReceberRateioPage} />
       <Route path={FINANCEIRO_CONTAS_A_RECEBER_NOVA_PATH} component={ContasAReceberNovaPage} />
       <Route path={`${FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id`} component={ContasAReceberDetalhePage} />
       <Route path={FINANCEIRO_CONTAS_A_RECEBER_PATH} component={ContasAReceberPage} />

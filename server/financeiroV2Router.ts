@@ -10,6 +10,12 @@ import {
 } from "../shared/financeiroNucleo";
 import { isDatabaseUnavailable } from "./localFallbackStore";
 import { acessoFinanceiroNoBanco, fazendasDaConsultaFinanceiroNoBanco } from "./consultaFinanceiroDb";
+import { formaReceitaValida } from "../shared/receitaComplemento";
+import {
+  guardarAnexoReceita,
+  lembrarComplementoReceita,
+  lerComplementoReceita,
+} from "./receitaComplementoDb";
 import {
   erroFinanceiro,
   MSG_EXTRATO_SO_PRINCIPAL,
@@ -200,6 +206,13 @@ export const financeiroV2Router = router({
       fazendaOrigemId: z.number().int().positive().optional().nullable(),
       parcelas: z.array(parcelaInput).optional(),
       idempotencyKey: z.string().min(1).max(72),
+      formaPagamento: z.string().max(40).optional().nullable(),
+      contaRecebimentoId: z.number().int().positive().optional().nullable(),
+      anexos: z.array(z.object({
+        nome: z.string().max(180),
+        storagePath: z.string().max(255),
+        tipo: z.string().max(40).optional(),
+      })).max(5).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       if (input.tipo === "receber" && !input.fazendaOrigemId) {
@@ -207,14 +220,54 @@ export const financeiroV2Router = router({
       }
       const origem = origemTituloManualIdempotente(input.tipo, input.idempotencyKey);
       if (!origem.ok) throw new TRPCError({ code: "BAD_REQUEST", message: origem.message });
-      const { idempotencyKey: _chave, ...dados } = input;
+      const { idempotencyKey: _chave, formaPagamento, contaRecebimentoId, anexos, ...dados } = input;
       const acesso = await donoDaOperacao(ctx, PERMISSAO_CRIAR_FINANCEIRO);
-      return gravarFinanceiro(() => financeiroNucleoService.criarTitulo(acesso.titularUserId, {
+      const criado = await gravarFinanceiro(() => financeiroNucleoService.criarTitulo(acesso.titularUserId, {
         ...dados,
         origemTipo: origem.origemTipo,
         origemId: origem.origemId,
         origemItemChave: origem.origemItemChave,
       }, sessaoFinanceiro(ctx, PERMISSAO_CRIAR_FINANCEIRO)));
+      const pedidoForma = formaReceitaValida(formaPagamento);
+      const pedidoConta = contaRecebimentoId ?? null;
+      const pedidoAnexos = anexos?.length ?? 0;
+      if (!pedidoForma && !pedidoConta && pedidoAnexos === 0) {
+        return { ...criado, formaSalva: true, contaSalva: true, anexosSalvos: 0 };
+      }
+      try {
+        const complemento = await lembrarComplementoReceita(acesso.titularUserId, criado.id, formaPagamento, pedidoConta, anexos);
+        return { ...criado, ...complemento };
+      } catch {
+        return { ...criado, formaSalva: false, contaSalva: false, anexosSalvos: 0 };
+      }
+    }),
+
+  receitaAnexoGuardar: protectedProcedure
+    .input(z.object({
+      nome: z.string().min(1).max(180),
+      mime: z.string().max(80),
+      dados: z.string().min(1),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      await donoDaOperacao(ctx, PERMISSAO_CRIAR_FINANCEIRO);
+      try {
+        const storagePath = await guardarAnexoReceita(input.mime, input.dados);
+        return { nome: input.nome, storagePath };
+      } catch (erro) {
+        const message = erro instanceof Error ? erro.message : "Não foi possível guardar o anexo.";
+        throw new TRPCError({ code: "BAD_REQUEST", message });
+      }
+    }),
+
+  titulosComplementoReceita: protectedProcedure
+    .input(z.object({ tituloId: z.number().int().positive() }))
+    .query(async ({ ctx, input }) => {
+      const acesso = await donoDaOperacao(ctx, PERMISSAO_VER_FINANCEIRO);
+      try {
+        return await lerComplementoReceita(acesso.titularUserId, input.tituloId);
+      } catch {
+        return { formaPagamento: null, contaRecebimentoId: null, anexos: [] };
+      }
     }),
 
   titulosDefinirParcelas: protectedProcedure

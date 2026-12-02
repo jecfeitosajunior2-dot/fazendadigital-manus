@@ -12,6 +12,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { formatDateBR, formatDateInputLocal } from "@/lib/date-utils";
 import { cn, formatCurrencyBrl } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
+import { nomeFormaReceita, nomeTipoAnexoReceita } from "@shared/receitaComplemento";
 import { MSG_FIN_PARCELAS_SOMA } from "@shared/financeiroNucleo";
 import { fromCentavos, toCentavos } from "@shared/financeiroMoeda";
 import {
@@ -182,6 +183,15 @@ export default function ContasAReceberDetalhePage() {
   const [, setLocation] = useLocation();
   const { user } = useAuth();
   const tituloId = idTituloContasAReceber(params.id);
+  const complementoQuery = trpc.financeiroV2.titulosComplementoReceita.useQuery(
+    { tituloId: tituloId ?? 0 },
+    { enabled: tituloId != null },
+  );
+  const complemento = complementoQuery.data;
+  const contasQuery = trpc.financeiroV2.contasList.useQuery(undefined, {
+    enabled: complemento?.contaRecebimentoId != null,
+  });
+  const nomeContaRecebimento = (contasQuery.data ?? []).find(conta => conta.id === complemento?.contaRecebimentoId)?.nome;
   const hojeISO = formatDateInputLocal();
   const voltarPara = contasAReceberVoltarPath(search, hojeISO);
   const voltar = () => setLocation(voltarPara);
@@ -844,7 +854,33 @@ export default function ContasAReceberDetalhePage() {
             <Info label="Data de emissão" value={formatDateBR(titulo.dataCompetencia)} />
             <Info label="Condição" value={rotuloCondicaoPagamento(titulo)} />
             <Info label="Estado do título" value={rotuloEstadoTitulo(titulo.estado)} />
+            {complemento?.formaPagamento ? (
+              <Info label="Forma de pagamento" value={nomeFormaReceita(complemento.formaPagamento)} />
+            ) : null}
+            {nomeContaRecebimento ? (
+              <Info label="Conta de recebimento" value={nomeContaRecebimento} />
+            ) : null}
           </div>
+          {complemento && complemento.anexos.length > 0 ? (
+            <div className="mt-4">
+              <span className="mb-1.5 block text-[13px] font-medium text-gray-700">Anexos</span>
+              <ul className="space-y-1">
+                {complemento.anexos.map(anexo => (
+                  <li key={anexo.id}>
+                    <a
+                      href={anexo.storagePath}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[13px] font-semibold"
+                      style={{ color: FD_PRIMARY }}
+                    >
+                      {anexo.nomeOriginal}{nomeTipoAnexoReceita(anexo.tipo) ? ` · ${nomeTipoAnexoReceita(anexo.tipo)}` : ""}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </section>
 
         <section className="px-4 py-4 border-b border-gray-50">

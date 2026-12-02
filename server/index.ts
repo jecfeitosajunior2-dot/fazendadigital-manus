@@ -7,6 +7,7 @@ import { handleOAuthCallback } from "./_core/oauth";
 import { clearAuthCookie } from "./_core/cookies";
 import { prepareDatabaseForBoot } from "./prepareDatabaseBoot";
 import { mountLocalManusStorage } from "./_core/localManusStorage";
+import { registerManusStorageProxy } from "./_core/manusStorageProxy";
 import { registerVendaDocumentosHttp } from "./vendaDocumentosHttp";
 import { registerCompraDocumentosHttp } from "./compraDocumentosHttp";
 import mysql from "mysql2/promise";
@@ -26,6 +27,7 @@ const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 
 mountLocalManusStorage(app);
+registerManusStorageProxy(app);
 
 app.use(cookieParser());
 app.use(express.json({ limit: "25mb" }));
