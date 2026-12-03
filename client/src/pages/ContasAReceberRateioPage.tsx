@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import AppLayout from "@/components/AppLayout";
-import { FD_PRIMARY, FormInput, formControlFlatCls } from "@/components/FormFields";
+import { FD_PRIMARY, formControlFlatCls } from "@/components/FormFields";
 import { cn } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
 import {
@@ -21,7 +21,7 @@ import {
   type CentroRateioReceita,
   type RascunhoReceitaManual,
 } from "@/lib/contasAReceberReceita";
-import { Campo, CampoBusca } from "./ContasAReceberNovaPage";
+import { Campo, CampoBusca, CampoValor } from "./ContasAReceberNovaPage";
 
 function nomeDaCategoria(
   id: string,
@@ -136,9 +136,7 @@ export default function ContasAReceberRateioPage() {
                   />
                 </Campo>
                 <Campo label="Valor">
-                  <FormInput
-                    variant="light"
-                    inputMode="decimal"
+                  <CampoValor
                     value={centro.valor}
                     onChange={valor => atualizar(posicao, definirValorDoCentro(centro, valor, parte.valor))}
                   />

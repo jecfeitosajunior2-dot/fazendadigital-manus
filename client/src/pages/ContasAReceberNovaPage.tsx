@@ -43,6 +43,9 @@ import {
   categoriasParaReceita,
   centrosParaReceita,
   completarReceitaComRetorno,
+  retornoReceitaAplicavel,
+  textoDigitandoValor,
+  textoFormatadoValor,
   definirPorcentagemDaParte,
   definirValorNaSequenciaReceita,
   definirValorDaParte,
@@ -51,6 +54,7 @@ import {
   limparRascunhoReceita,
   mensagemErroReceitaManual,
   nomeCategoriaReceita,
+  resumoCentrosDaCategoria,
   novaChaveIdempotenciaTituloManual,
   pagadoresAtivosReceita,
   parteRateioVazia,
@@ -109,6 +113,14 @@ function linhasIniciaisAnexo(anexos: { nome: string; storagePath: string; tipo: 
   }));
 }
 
+function reaisDoResumo(valor: string): string {
+  const texto = valor.trim();
+  if (!texto) return "0,00";
+  const negativo = texto.startsWith("-");
+  const formatado = textoFormatadoValor(negativo ? texto.slice(1) : texto);
+  return `${negativo ? "-" : ""}${formatado || "0,00"}`;
+}
+
 function textoTamanhoAnexo(bytes: number): string {
   const kb = bytes / 1024;
   if (kb < 1024) return `${Math.max(1, Math.round(kb))} Kb`;
@@ -120,12 +132,15 @@ export default function ContasAReceberNovaPage() {
   const [, setLocation] = useLocation();
   const search = useSearch();
   const utils = trpc.useUtils();
+  const utilsRef = useRef(utils);
+  utilsRef.current = utils;
   const hojeISO = formatDateInputLocal();
   const [receita, setReceita] = useState<RascunhoReceitaManual>(() => {
     const base = lerRascunhoReceita() ?? rascunhoReceitaVazio(hojeISO);
     return base.modalidade === "a_definir" ? aplicarParcelamentoReceita(base, "unico") : base;
   });
-  const retornoAplicado = useRef(false);
+  const retornoAplicado = useRef("");
+  const pedidoRetorno = useRef("");
   const [errosReceita, setErrosReceita] = useState<ErrosReceitaManual>({});
   const [abaCondicao, setAbaCondicao] = useState<"observacoes" | "anexo">("observacoes");
   const [linhasAnexo, setLinhasAnexo] = useState<LinhaAnexoReceita[]>(() => linhasIniciaisAnexo(receita.anexos));
@@ -138,6 +153,7 @@ export default function ContasAReceberNovaPage() {
   const chaveReceitaRef = useRef(novaChaveIdempotenciaTituloManual());
   const fazendasQuery = trpc.fazendas.list.useQuery();
   const fazendas = fazendasQuery.data ?? [];
+  const [fazendasVistasNoRetorno, setFazendasVistasNoRetorno] = useState<typeof fazendas>([]);
   const pessoasQuery = trpc.pessoas.list.useQuery();
   const pagadores = pagadoresAtivosReceita(pessoasQuery.data ?? []);
   const filtros = useMemo(
@@ -164,19 +180,58 @@ export default function ContasAReceberNovaPage() {
     limparRascunhoReceita();
   }, []);
 
-  const fazendasAtivas = useMemo(() => fazendasParaLancamento(fazendas), [fazendas]);
+  const fazendasAtivas = useMemo(() => {
+    const base = fazendasParaLancamento(fazendas);
+    const extras = fazendasParaLancamento(fazendasVistasNoRetorno).filter(
+      fazenda => !base.some(item => item.id === fazenda.id),
+    );
+    return extras.length ? [...extras, ...base] : base;
+  }, [fazendas, fazendasVistasNoRetorno]);
   useEffect(() => {
-    if (retornoAplicado.current) return;
     const pessoaId = pessoaDaQuery(search);
     const fazendaId = fazendaDaQuery(search);
-    if (pessoaId && pessoasQuery.isLoading) return;
-    if (fazendaId && fazendasQuery.isLoading) return;
-    retornoAplicado.current = true;
-    setReceita(atual => completarReceitaComRetorno(atual, {
-      pessoaId: pessoaId && pagadores.some(pessoa => String(pessoa.id) === pessoaId) ? pessoaId : undefined,
-      fazendaId: fazendaId && fazendasAtivas.some(fazenda => String(fazenda.id) === fazendaId) ? fazendaId : undefined,
-    }));
-  }, [fazendasAtivas, fazendasQuery.isLoading, pagadores, pessoasQuery.isLoading, search]);
+    const chave = `${pessoaId}|${fazendaId}`;
+    if (!pessoaId && !fazendaId) {
+      retornoAplicado.current = chave;
+      return;
+    }
+    if (retornoAplicado.current === chave || pedidoRetorno.current === chave) return;
+    pedidoRetorno.current = chave;
+    let vivo = true;
+    void (async () => {
+      for (let tentativa = 0; tentativa < 3 && vivo; tentativa += 1) {
+        try {
+          const pessoasLista = pessoaId ? await utilsRef.current.pessoas.list.fetch(undefined, { staleTime: 0 }) : [];
+          const fazendasLista = fazendaId ? await utilsRef.current.fazendas.list.fetch(undefined, { staleTime: 0 }) : [];
+          if (!vivo || retornoAplicado.current === chave) return;
+          const decisao = retornoReceitaAplicavel({
+            pessoaId,
+            fazendaId,
+            pessoas: pagadoresAtivosReceita(pessoasLista),
+            fazendas: fazendasParaLancamento(fazendasLista),
+            pessoasProntas: true,
+            fazendasProntas: true,
+          });
+          const pessoaOk = !pessoaId || Boolean(decisao.pessoaId);
+          const fazendaOk = !fazendaId || Boolean(decisao.fazendaId);
+          if (!decisao.esperar && pessoaOk && fazendaOk) {
+            retornoAplicado.current = chave;
+            if (fazendaId) setFazendasVistasNoRetorno(fazendasLista);
+            setReceita(atual => completarReceitaComRetorno(atual, decisao));
+            return;
+          }
+        } catch {
+          // A lista pode falhar uma vez. A próxima tentativa busca de novo.
+        }
+        await new Promise(resolver => setTimeout(resolver, 400));
+      }
+      if (vivo) retornoAplicado.current = chave;
+    })();
+    return () => {
+      vivo = false;
+      if (retornoAplicado.current !== chave) pedidoRetorno.current = "";
+    };
+  }, [search]);
 
   useEffect(() => {
     if (centrosQuery.isLoading) return;
@@ -303,6 +358,11 @@ export default function ContasAReceberNovaPage() {
     }
   };
 
+  const resumoRateio = resumoCentrosDaCategoria(
+    receita.partes.map(parte => ({ centroCustoId: "", valor: parte.valor, porcentagem: "" })),
+    receita.valorOriginal,
+  );
+
   return (
     <AppLayout>
       <div className="receita-formulario">
@@ -375,12 +435,18 @@ export default function ContasAReceberNovaPage() {
                 />
               </Campo>
               <Campo label="Centro de custo">
-                <CampoBusca
-                  value={receita.centroCustoId}
-                  placeholder="Digite o centro de custo"
-                  opcoes={centros.map(centro => ({ id: String(centro.id), nome: centro.nome }))}
-                  onChange={centroCustoId => setReceita(atual => ({ ...atual, centroCustoId }))}
-                />
+                {receita.rateio ? (
+                  <div className={cn(formControlFlatCls, "flex items-center bg-gray-50 text-[13px] text-gray-400")} aria-disabled="true">
+                    Digite o centro de custo
+                  </div>
+                ) : (
+                  <CampoBusca
+                    value={receita.centroCustoId}
+                    placeholder="Digite o centro de custo"
+                    opcoes={centros.map(centro => ({ id: String(centro.id), nome: centro.nome }))}
+                    onChange={centroCustoId => setReceita(atual => ({ ...atual, centroCustoId }))}
+                  />
+                )}
               </Campo>
               <Campo label="Valor total" erro={errosReceita.valorOriginal}>
                 <CampoValor
@@ -402,15 +468,21 @@ export default function ContasAReceberNovaPage() {
             </div>
             <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_180px]">
               <Campo label="Categoria">
-                <CampoBusca
-                  value={receita.categoriaId}
-                  placeholder="Digite a categoria"
-                  opcoes={categorias.map(categoria => ({
-                    id: String(categoria.id),
-                    nome: nomeCategoriaReceita(categoria, categoriasQuery.data ?? []),
-                  }))}
-                  onChange={categoriaId => setReceita(atual => ({ ...atual, categoriaId }))}
-                />
+                {receita.rateio ? (
+                  <div className={cn(formControlFlatCls, "flex items-center bg-gray-50 text-[13px] text-gray-400")} aria-disabled="true">
+                    Digite a categoria
+                  </div>
+                ) : (
+                  <CampoBusca
+                    value={receita.categoriaId}
+                    placeholder="Digite a categoria"
+                    opcoes={categorias.map(categoria => ({
+                      id: String(categoria.id),
+                      nome: nomeCategoriaReceita(categoria, categoriasQuery.data ?? []),
+                    }))}
+                    onChange={categoriaId => setReceita(atual => ({ ...atual, categoriaId }))}
+                  />
+                )}
               </Campo>
               <label className="flex h-[34px] items-center gap-2 text-[13px] text-gray-700">
                 <input
@@ -424,10 +496,20 @@ export default function ContasAReceberNovaPage() {
             </div>
             {receita.rateio ? (
               <div className="space-y-4 border-t border-gray-200 pt-4">
+                <h2 className="text-[#4ECDC4]" style={{ fontFamily: "Inter, sans-serif", fontSize: "16px", fontWeight: 600 }}>
+                  Categoria e centro de custo
+                </h2>
+                <div className="hidden gap-4 text-[13px] font-medium text-gray-700 sm:grid sm:grid-cols-[minmax(0,1fr)_150px_110px_minmax(0,1fr)_auto]" style={{ fontFamily: "Inter, sans-serif" }}>
+                  <span>Categoria</span>
+                  <span>Valor</span>
+                  <span>Porcentagem</span>
+                  <span>Centro de custo</span>
+                  <span />
+                </div>
                 {receita.partes.map((parte, indice) => (
                   <div key={indice} className="space-y-3">
                     <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-[minmax(0,1fr)_150px_110px_minmax(0,1fr)_auto]">
-                      <Campo label="Categoria">
+                      <Campo label="Categoria" rotuloMobile>
                         <CampoBusca
                           value={parte.categoriaId}
                           placeholder="Digite a categoria"
@@ -441,7 +523,7 @@ export default function ContasAReceberNovaPage() {
                           }))}
                         />
                       </Campo>
-                      <Campo label="Valor">
+                      <Campo label="Valor" rotuloMobile>
                         <CampoValor
                           value={parte.valor}
                           onChange={valor => setReceita(atual => ({
@@ -452,7 +534,7 @@ export default function ContasAReceberNovaPage() {
                           }))}
                         />
                       </Campo>
-                      <Campo label="Porcentagem">
+                      <Campo label="Porcentagem" rotuloMobile>
                         <div className={cn(formControlFlatCls, "flex items-center gap-1 bg-white")}>
                           <input
                             inputMode="decimal"
@@ -473,13 +555,13 @@ export default function ContasAReceberNovaPage() {
                         </div>
                       </Campo>
                       {parte.ratearCentros ? (
-                        <Campo label="Centro de custo">
+                        <Campo label="Centro de custo" rotuloMobile>
                           <div className={cn(formControlFlatCls, "flex items-center bg-gray-50 text-[13px] text-gray-700")}>
                             {parte.centros.length} centros
                           </div>
                         </Campo>
                       ) : (
-                        <Campo label="Centro de custo">
+                        <Campo label="Centro de custo" rotuloMobile>
                           <CampoBusca
                             value={parte.centroCustoId}
                             placeholder="Digite o centro de custo"
@@ -525,6 +607,16 @@ export default function ContasAReceberNovaPage() {
                 >
                   Adicionar categoria
                 </button>
+                <div className="flex justify-end gap-8 border-t border-gray-100 pt-3 text-[13px] text-gray-700">
+                  <div className="text-right">
+                    <span className="block text-gray-500">Restante do rateio</span>
+                    <span>{resumoRateio.restantePorcentagem || "0"}% · R$ {reaisDoResumo(resumoRateio.restante)}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="block text-gray-500">Total rateado</span>
+                    <span className="font-semibold text-gray-900">R$ {reaisDoResumo(resumoRateio.totalRateado)}</span>
+                  </div>
+                </div>
                 {avisoRateio ? <p className="text-[12px] text-red-600">{avisoRateio}</p> : null}
               </div>
             ) : null}
@@ -838,7 +930,7 @@ export default function ContasAReceberNovaPage() {
               className="px-6 py-2 rounded-full uppercase tracking-wide text-gray-800 hover:opacity-90 disabled:opacity-50"
               style={{ backgroundColor: FD_PRIMARY, fontFamily: "Inter, sans-serif", fontSize: "14px", fontWeight: 600 }}
             >
-              {salvando ? "Salvando..." : "Cadastrar receita"}
+              {salvando ? "Salvando..." : "Cadastrar"}
             </button>
           </div>
         </form>
@@ -960,7 +1052,7 @@ export function CampoBusca({
   );
 }
 
-function CampoValor({
+export function CampoValor({
   value,
   onChange,
   invalid,
@@ -971,6 +1063,8 @@ function CampoValor({
   invalid?: boolean;
   required?: boolean;
 }) {
+  const [focado, setFocado] = useState(false);
+  const exibido = focado ? textoDigitandoValor(value) : (value.trim() ? textoFormatadoValor(value) : "");
   return (
     <div className={cn(
       formControlFlatCls,
@@ -981,20 +1075,26 @@ function CampoValor({
       <span className="shrink-0 text-[13px] text-gray-500">R$</span>
       <input
         inputMode="decimal"
-        value={value}
+        value={exibido}
         placeholder="0,00"
         aria-invalid={invalid || undefined}
         className="w-full min-w-0 flex-1 bg-transparent border-0 outline-none p-0 text-[13px] text-gray-800 placeholder:text-gray-400"
-        onChange={evento => onChange(evento.target.value)}
+        onFocus={() => setFocado(true)}
+        onChange={evento => onChange(textoDigitandoValor(evento.target.value))}
+        onBlur={evento => {
+          setFocado(false);
+          const formatado = textoFormatadoValor(evento.target.value);
+          if (formatado !== value) onChange(formatado);
+        }}
       />
     </div>
   );
 }
 
-export function Campo({ label, erro, children }: { label: string; erro?: string; children: ReactNode }) {
+export function Campo({ label, erro, children, rotuloMobile = false }: { label: string; erro?: string; children: ReactNode; rotuloMobile?: boolean }) {
   return (
     <div className="block min-w-0">
-      <span className="mb-1.5 block text-[13px] font-medium text-gray-700" style={{ fontFamily: "Inter, sans-serif" }}>{label}</span>
+      <span className={cn("mb-1.5 block text-[13px] font-medium text-gray-700", rotuloMobile && "sm:hidden")} style={{ fontFamily: "Inter, sans-serif" }}>{label}</span>
       {children}
       {erro ? <span className="mt-1 block text-[12px] text-red-600">{erro}</span> : null}
     </div>

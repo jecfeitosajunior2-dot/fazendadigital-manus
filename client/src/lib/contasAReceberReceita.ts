@@ -44,6 +44,47 @@ export const MSG_RECEITA_CENTROS = "A soma dos centros tem de ser igual ao valor
 export const MSG_RECEITA_RATEIO_NAO_ENTROU = "A receita foi salva, mas o rateio não entrou.";
 export { MSG_RECEITA_COMPLEMENTO_NAO_ENTROU, FORMAS_RECEITA, nomeFormaReceita, MAX_ANEXOS_RECEITA, TIPOS_ANEXO_RECEITA, nomeTipoAnexoReceita } from "@shared/receitaComplemento";
 
+/** Enquanto digita: o ponto vira vírgula, uma vírgula só e no máximo dois centavos. */
+export function textoDigitandoValor(bruto: string): string {
+  const semMoeda = bruto.replace(/R\$\s?/gi, "").replace(/\s/g, "");
+  if (!semMoeda) return "";
+  let base = semMoeda;
+  if (base.includes(",") && base.includes(".")) base = base.replace(/\./g, "");
+  else if (base.includes(".")) {
+    const indice = base.indexOf(".");
+    base = `${base.slice(0, indice)},${base.slice(indice + 1).replace(/\./g, "")}`;
+  }
+  let saida = "";
+  let viuVirgula = false;
+  let casas = 0;
+  for (const char of base) {
+    if (char >= "0" && char <= "9") {
+      if (viuVirgula) {
+        if (casas >= 2) continue;
+        casas += 1;
+      }
+      saida += char;
+      continue;
+    }
+    if (char === "," && !viuVirgula) {
+      viuVirgula = true;
+      saida += ",";
+    }
+  }
+  return saida;
+}
+
+/** Ao sair do campo: milhar com ponto e sempre dois centavos. Vazio continua vazio. */
+export function textoFormatadoValor(bruto: string): string {
+  const digitado = textoDigitandoValor(bruto);
+  if (!digitado || digitado === ",") return "";
+  const [inteiroBruto = "", frac = ""] = digitado.split(",");
+  const reais = inteiroBruto.replace(/^0+(?=\d)/, "") || "0";
+  const centavos = `${frac}00`.slice(0, 2);
+  const comMilhar = reais.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${comMilhar},${centavos}`;
+}
+
 export type PagadorReceitaV2 = FornecedorDespesaV2;
 export type FazendaReceitaV2 = FazendaDespesaV2;
 export type CentroRateioReceita = {
@@ -363,6 +404,24 @@ export function completarReceitaComRetorno(
     ...rascunho,
     ...(retorno.pessoaId ? { pessoaId: retorno.pessoaId } : {}),
     ...(retorno.fazendaId ? { fazendaOrigemId: retorno.fazendaId } : {}),
+  };
+}
+
+export function retornoReceitaAplicavel(input: {
+  pessoaId: string;
+  fazendaId: string;
+  pessoas: readonly { id: number }[];
+  fazendas: readonly { id: number }[];
+  pessoasProntas: boolean;
+  fazendasProntas: boolean;
+}): { esperar: true } | { esperar: false; pessoaId?: string; fazendaId?: string } {
+  if ((input.pessoaId && !input.pessoasProntas) || (input.fazendaId && !input.fazendasProntas)) {
+    return { esperar: true };
+  }
+  return {
+    esperar: false,
+    pessoaId: input.pessoaId && input.pessoas.some(pessoa => String(pessoa.id) === input.pessoaId) ? input.pessoaId : undefined,
+    fazendaId: input.fazendaId && input.fazendas.some(fazenda => String(fazenda.id) === input.fazendaId) ? input.fazendaId : undefined,
   };
 }
 

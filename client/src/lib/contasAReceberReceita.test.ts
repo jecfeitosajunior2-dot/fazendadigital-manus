@@ -37,6 +37,9 @@ import {
   caminhoRateioCentros,
   parteDoRateio,
   completarReceitaComRetorno,
+  retornoReceitaAplicavel,
+  textoDigitandoValor,
+  textoFormatadoValor,
   rascunhoReceitaGuardado,
   redistribuirParcelasReceita,
   pagadoresAtivosReceita,
@@ -109,6 +112,21 @@ describe("contasAReceberReceita — cadastro manual", () => {
       pagadores,
       fazendas,
     })).toMatchObject({ erros: { valorOriginal: MSG_FIN_VALOR_POSITIVO } });
+    expect(validarReceitaManual({
+      rascunho: { ...rascunhoValido(), valorOriginal: "4.000,00", linhas: [{ numero: 1, valor: "4.000,00", vencimento: "2026-03-31" }] },
+      pagadores,
+      fazendas,
+    })).toMatchObject({ ok: true, payload: { valorOriginal: 4000 } });
+    expect(textoDigitandoValor("4000.50")).toBe("4000,50");
+    expect(textoDigitandoValor("1.500")).toBe("1,50");
+    expect(textoDigitandoValor("1.500,00")).toBe("1500,00");
+    expect(textoDigitandoValor("4000,567")).toBe("4000,56");
+    expect(textoDigitandoValor("")).toBe("");
+    expect(textoFormatadoValor("4000")).toBe("4.000,00");
+    expect(textoFormatadoValor("4000,5")).toBe("4.000,50");
+    expect(textoFormatadoValor("1500,50")).toBe("1.500,50");
+    expect(textoFormatadoValor("")).toBe("");
+    expect(textoFormatadoValor("4.000,00")).toBe("4.000,00");
     expect(validarReceitaManual({
       rascunho: { ...rascunhoValido(), pessoaId: "8" },
       pagadores,
@@ -221,6 +239,22 @@ describe("contasAReceberReceita — cadastro manual", () => {
       pessoaId: "4",
       fazendaOrigemId: "9",
     });
+    expect(retornoReceitaAplicavel({
+      pessoaId: "",
+      fazendaId: "9",
+      pessoas: [],
+      fazendas: [{ id: 3 }],
+      pessoasProntas: true,
+      fazendasProntas: false,
+    })).toEqual({ esperar: true });
+    expect(retornoReceitaAplicavel({
+      pessoaId: "",
+      fazendaId: "9",
+      pessoas: [],
+      fazendas: [{ id: 9 }],
+      pessoasProntas: true,
+      fazendasProntas: true,
+    })).toEqual({ esperar: false, pessoaId: undefined, fazendaId: "9" });
     const antigo = rascunhoValido();
     delete (antigo as { categoriaId?: string }).categoriaId;
     expect(rascunhoReceitaGuardado(JSON.stringify(antigo))).toMatchObject({
@@ -385,6 +419,8 @@ describe("contasAReceberReceita — cadastro manual", () => {
     expect(cadastro).toContain('label="Centro de custo"');
     expect(cadastro).toContain("Habilitar rateio");
     expect(cadastro).toContain("Adicionar categoria");
+    expect(cadastro).toContain("Categoria e centro de custo");
+    expect(cadastro).toContain("Restante do rateio");
     expect(cadastro).toContain('label="Porcentagem"');
     expect(cadastro).toContain("Ratear centros");
     expect(cadastro).toContain("caminhoRateioCentros");
@@ -398,6 +434,7 @@ describe("contasAReceberReceita — cadastro manual", () => {
     expect(rateio).toContain("Listagem de centro de custo");
     expect(rateio).toContain("Adicionar linha");
     expect(rateio).toContain("Total rateado");
+    expect(rateio).toContain("CampoValor");
     expect(rateio).toContain("Concluir");
     expect(rateio).toContain("Voltar");
     expect(rateio).toContain("Abra o rateio a partir da receita.");
