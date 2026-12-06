@@ -13,8 +13,14 @@ import {
   PERIODO_TODAS,
   TEXTO_A_DEFINIR,
   clienteDaLinha,
+  idsCategoriaDaApropriacao,
+  linhaPodeInformarRecebimento,
+  textoResumoSecundarioReceber,
   contasAReceberDetalhePath,
+  contasAReceberFichaPath,
   contasAReceberListagemPath,
+  contasAReceberLancamentoPath,
+  contasAReceberParcelaPath,
   contasAReceberVoltarPath,
   detalhesDoUsuarioAutenticado,
   filtrarLinhasContasAReceber,
@@ -26,8 +32,10 @@ import {
   linhaVencida,
   linhasDaListagemAReceber,
   listagemAReceberNaoUsaRotaAPagar,
+  anexosVisiveisNaLinha,
   montarListagemAReceber,
   opcoesClienteContasAReceber,
+  paginaDaListaReceber,
   opcoesSituacaoContasAReceber,
   rotuloParcela,
   rotuloSituacaoLinhaReceber,
@@ -255,6 +263,29 @@ describe("contasAReceberListagem — filtros, isolamento e navegação", () => {
     expect(filtrarLinhasContasAReceber(linhas, todas({ pesquisa: "Venda 123" }), HOJE)).toEqual([]);
     expect(page).not.toContain("textoListagemOrigemVendaAnimais");
     expect(page).toContain("Resumo do Lançamento");
+    expect(page).toContain("anexosVisiveisNaLinha");
+    expect(page).toContain('className="w-[220px]"');
+    const boleto = { id: 1, nomeOriginal: "boleto.pdf", storagePath: "/manus-storage/receita_anexo_0123456789abcdef.pdf", tipo: "documento_cobranca", parcelaId: 20 };
+    const nota = { id: 2, nomeOriginal: "nota.pdf", storagePath: "/manus-storage/receita_anexo_fedcba9876543210.pdf", tipo: "documento_fiscal", parcelaId: null };
+    const comprovante = { id: 3, nomeOriginal: "pago.pdf", storagePath: "/manus-storage/receita_anexo_abcdef0123456789.pdf", tipo: "comprovante", parcelaId: 20 };
+    expect(anexosVisiveisNaLinha({
+      totalParcelas: 1,
+      parcelaId: 20,
+      anexosLancamento: [nota],
+      anexosDasParcelas: [boleto],
+    }).map(item => item.id)).toEqual([2]);
+    expect(anexosVisiveisNaLinha({
+      totalParcelas: 2,
+      parcelaId: 20,
+      anexosLancamento: [nota],
+      anexosDasParcelas: [boleto, comprovante],
+    }).map(item => item.id)).toEqual([1, 3]);
+    expect(anexosVisiveisNaLinha({
+      totalParcelas: 2,
+      parcelaId: 21,
+      anexosLancamento: [nota],
+      anexosDasParcelas: [boleto],
+    })).toEqual([]);
     expect(opcoesClienteContasAReceber(linhas).map(o => o.label)).toEqual(["Frigorífico Norte", "Laticínio Sul"]);
     expect(opcoesSituacaoContasAReceber()).toEqual([
       { value: FILTRO_ATIVOS, label: "Ativas" },
@@ -328,10 +359,26 @@ describe("contasAReceberListagem — filtros, isolamento e navegação", () => {
     expect(linhaCabeNoFiltroVencimento(null, { modo: "hoje" }, HOJE)).toBe(false);
     expect(contasAReceberVoltarPath("venc=hoje&q=bezerros", HOJE)).toContain("venc=hoje");
     expect(contasAReceberVoltarPath("venc=hoje&q=bezerros", HOJE)).not.toContain("mes=");
+    expect(contasAReceberParcelaPath(1, 3, "venc=2027-03&editar=1&receber=9&fazenda=8")).toBe(
+      "/financeiro/contas-a-receber/1/parcela/3?venc=2027-03&fazenda=8",
+    );
+    expect(contasAReceberParcelaPath(1, 3)).toBe("/financeiro/contas-a-receber/1/parcela/3");
+    expect(contasAReceberFichaPath(6, "origem=ficha&aba=parcelas&parcela=22&fazenda=8")).toBe(
+      "/financeiro/contas-a-receber/6?aba=parcelas&fazenda=8",
+    );
+    expect(contasAReceberLancamentoPath(3, 7, "venc=2027-03&editar=1")).toBe(
+      "/financeiro/contas-a-receber/3/lancamento?venc=2027-03&parcela=7",
+    );
     expect(contasAReceberVoltarPath("venc=2026-10&q=bezerros", HOJE)).toContain("venc=2026-10");
     expect(contasAReceberVoltarPath("venc=2026-10&q=bezerros", HOJE)).not.toContain("mes=");
+    expect(contasAReceberVoltarPath("fazenda=8&q=bezerros", HOJE)).toContain("mes=todas");
+    expect(contasAReceberVoltarPath("fazenda=8&q=bezerros", HOJE)).not.toContain("mes=2026-10");
+    expect(contasAReceberVoltarPath("", HOJE)).toContain("mes=todas");
     expect(page).toContain("contasAReceberDetalhePath");
     expect(page).toContain("abrirDetalhe");
+    expect(page).toContain("linha.parcelaId != null");
+    expect(page).toContain('text-[#0E7490] hover:underline');
+    expect(page).not.toContain("hover:bg-gray-50/50 cursor-pointer");
     expect(app).toContain("ContasAReceberDetalhePage");
     expect(app).toContain("FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id");
   });
@@ -351,6 +398,39 @@ describe("contasAReceberListagem — tela, rota e ausência do legado", () => {
     expect(app).not.toContain("FinanceiroVisaoGeralPage");
   });
 
+  it("informa recebimento só na parcela que ainda tem saldo", () => {
+    const aberta = linhasDaListagemAReceber([
+      titulo({ parcelas: [parcela(3, 1, "2026-10-10", "100.00", 40)] }),
+    ])[0]!;
+    const recebida = linhasDaListagemAReceber([
+      titulo({ parcelas: [parcela(4, 1, "2026-10-10", "100.00", 0, true)] }),
+    ])[0]!;
+    expect(linhaPodeInformarRecebimento(aberta)).toBe(true);
+    expect(linhaPodeInformarRecebimento(recebida)).toBe(false);
+    expect(linhaPodeInformarRecebimento({ ...aberta, estado: "cancelado" })).toBe(false);
+    expect(linhaPodeInformarRecebimento({ ...aberta, parcelaId: null })).toBe(false);
+  });
+
+  it("a segunda linha do resumo junta categoria e cliente", () => {
+    expect(textoResumoSecundarioReceber(["Leite in natura"], "Casa da Betoneira")).toBe(
+      "Leite in natura · Casa da Betoneira",
+    );
+    expect(textoResumoSecundarioReceber(["Leite in natura", "Outras receitas"], "Casa da Betoneira")).toBe(
+      "Leite in natura, Outras receitas · Casa da Betoneira",
+    );
+    expect(textoResumoSecundarioReceber(["Leite in natura", "Leite in natura"], "Casa da Betoneira")).toBe(
+      "Leite in natura · Casa da Betoneira",
+    );
+    expect(textoResumoSecundarioReceber([], "Casa da Betoneira")).toBe("Casa da Betoneira");
+    expect(textoResumoSecundarioReceber(["  "], "  ")).toBe("");
+    expect(idsCategoriaDaApropriacao([
+      { categoriaId: 4 },
+      { categoriaId: 4 },
+      { categoriaId: null },
+      { categoriaId: 9 },
+    ])).toEqual([4, 9]);
+  });
+
   it("a página consulta o Financeiro V2 e cadastra receita sem receber na lista", () => {
     expect(page).toContain("financeiroV2.titulosList");
     expect(page).toContain("financeiroV2.titulosGet");
@@ -366,13 +446,24 @@ describe("contasAReceberListagem — tela, rota e ausência do legado", () => {
     expect(app.indexOf("component={ContasAReceberNovaPage}")).toBeLessThan(
       app.indexOf('path={`${FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id`}'),
     );
+    expect(app.indexOf('path={`${FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id/parcela/:parcelaId`}')).toBeLessThan(
+      app.indexOf('path={`${FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id`}'),
+    );
+    expect(app.indexOf('path={`${FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id/lancamento`}')).toBeLessThan(
+      app.indexOf('path={`${FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id`}'),
+    );
+    expect(page).toContain("contasAReceberParcelaPath");
     expect(page).not.toContain("O recebimento é registrado no detalhe do título");
     expect(page).not.toContain("Recebimento ainda não está disponível");
     expect(page).toContain("Pesquisar descrição");
     expect(page).toContain("Total do período");
+    expect(page).toContain("somarValoresLinhas(linhas)");
+    expect(page).toContain("TablePaginationFooter");
+    expect(page).toContain("border-t border-gray-200");
+    expect(page).toContain("hideNavOnSinglePage");
+    expect(page).toContain("paginaDaListaReceber");
     expect(page).toContain("Nenhuma conta a receber cadastrada.");
     expect(page).toContain("Nenhuma conta a receber encontrada.");
-    expect(page).not.toContain("TablePaginationFooter");
     expect(page).toContain("Todo o período");
     expect(page).toContain("Hoje");
     expect(page).toContain("Este mês");
@@ -390,7 +481,9 @@ describe("contasAReceberListagem — tela, rota e ausência do legado", () => {
     expect(page).toContain("Nenhuma conta a receber com vencimento em");
     expect(page).not.toContain("Sem vencimento definido");
     expect(page).not.toContain("Contas do caixa");
-    expect(page).not.toContain("Todas as fazendas");
+    expect(page).toContain("Todas as fazendas");
+    expect(page).toContain("textoResumoSecundarioReceber");
+    expect(page).not.toContain("Sem fazenda");
     expect(page).toContain("Resumo do Lançamento");
     expect(page).toContain("dataUltimoRecebimentoDaParcela");
     expect(page).not.toContain("Valor recebido");
@@ -412,5 +505,14 @@ describe("contasAReceberListagem — tela, rota e ausência do legado", () => {
     expect(legado).not.toContain("financeiroV2");
     expect(dashboard).not.toContain("financeiroV2");
     expect(dashboard).not.toContain("ContasAReceberPage");
+  });
+
+  it("pagina a lista e mantém o total do período na lista inteira", () => {
+    const linhas = Array.from({ length: 120 }, (_, indice) => indice + 1);
+    expect(paginaDaListaReceber(linhas, 1, 100)).toMatchObject({ pagina: 1, paginas: 2, itens: linhas.slice(0, 100) });
+    expect(paginaDaListaReceber(linhas, 2, 100).itens).toEqual(linhas.slice(100));
+    expect(paginaDaListaReceber(linhas.slice(0, 8), 3, 100)).toMatchObject({ pagina: 1, paginas: 1 });
+    expect(page).toContain("somarValoresLinhas(linhas)");
+    expect(page).not.toContain("somarValoresLinhas(linhasDaPagina)");
   });
 });

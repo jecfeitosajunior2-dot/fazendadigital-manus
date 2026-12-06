@@ -13,6 +13,7 @@ export const TIPOS_ANEXO_RECEITA = [
   { id: "contrato", nome: "Contrato" },
   { id: "documento_fiscal", nome: "Documento Fiscal" },
   { id: "documento_cobranca", nome: "Documento de Cobrança" },
+  { id: "comprovante", nome: "Comprovante" },
   { id: "outros", nome: "Outros" },
 ] as const;
 

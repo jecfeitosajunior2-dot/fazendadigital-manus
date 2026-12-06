@@ -95,6 +95,7 @@ export const MSG_FIN_TITULO_CANCELADO = "Título cancelado não aceita esta oper
 export const MSG_FIN_TITULO_COM_LIQUIDACAO = "Este título já possui liquidação e não pode ser reestruturado.";
 export const MSG_FIN_PARCELAS_SOMA = "A soma das parcelas deve ser exatamente o valor original do título.";
 export const MSG_FIN_PARCELA_NAO_ENCONTRADA = "Parcela não encontrada.";
+export const MSG_FIN_PARCELA_COM_RECEBIMENTO = "Esta parcela já tem recebimento. O valor e o vencimento ficam como estão.";
 export const MSG_FIN_TIPO_LIQUIDACAO = "Pagamento só quita títulos a pagar; recebimento só quita títulos a receber.";
 export const MSG_FIN_PESSOAS_MISTURADAS = "Uma liquidação não pode misturar pessoas diferentes.";
 export const MSG_FIN_TIPOS_MISTURADOS = "Uma liquidação não pode misturar títulos a pagar e a receber.";

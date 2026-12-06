@@ -12,6 +12,8 @@ import {
   MSG_RECEITA_DATA,
   MSG_RECEITA_DESCRICAO,
   MSG_RECEITA_CATEGORIA,
+  MSG_RECEITA_CATEGORIA_UNICA,
+  MSG_RECEITA_CENTRO_UNICO,
   MSG_RECEITA_CENTROS,
   MSG_RECEITA_PAGADOR,
   MSG_RECEITA_RATEIO,
@@ -43,8 +45,17 @@ import {
   rascunhoReceitaGuardado,
   redistribuirParcelasReceita,
   pagadoresAtivosReceita,
+  pedidosAnexoParcela,
+  rascunhoCloneDaReceita,
   rascunhoReceitaVazio,
+  rotuloParcelamentoReceita,
   validarReceitaManual,
+  erroRateioReceita,
+  juntarApropriacoesPorCategoria,
+  categoriasLivresNoRateio,
+  centrosLivresNoRateio,
+  erroCentrosDaCategoria,
+  parteRateioVazia,
 } from "./contasAReceberReceita";
 import { caminhoAnexoReceita, formaReceitaValida, nomeFormaReceita, nomeTipoAnexoReceita, tipoAnexoReceitaValido } from "@shared/receitaComplemento";
 import { FINANCEIRO_CONTAS_A_RECEBER_PATH } from "./contasAReceberListagem";
@@ -80,6 +91,69 @@ function rascunhoValido() {
 }
 
 describe("contasAReceberReceita — cadastro manual", () => {
+  it("clonar copia cliente, fazenda, valor e categoria para uma receita nova", () => {
+    const clone = rascunhoCloneDaReceita({
+      pessoaId: 4,
+      fazendaOrigemId: 8,
+      descricao: "Pedido 8.901",
+      valorOriginal: "2740.95",
+      dataCompetencia: "2026-12-04",
+      observacoes: "",
+      parcelas: [
+        { numero: 1, vencimento: "2027-01-04", valorOriginal: "685.23" },
+        { numero: 2, vencimento: "2027-02-04", valorOriginal: "685.24" },
+      ],
+      apropriacoes: [{ categoriaId: 9, centroCustoId: null, valor: "2740.95" }],
+      formaPagamento: "boleto",
+      contaRecebimentoId: 12,
+    });
+    expect(clone.pessoaId).toBe("4");
+    expect(clone.fazendaOrigemId).toBe("8");
+    expect(clone.valorOriginal).toBe("2.740,95");
+    expect(clone.modalidade).toBe("parcelado");
+    expect(clone.aVista).toBe(false);
+    expect(clone.rateio).toBe(false);
+    expect(clone.categoriaId).toBe("9");
+    expect(clone.linhas).toHaveLength(2);
+    expect(clone.formaPagamento).toBe("boleto");
+    expect(clone.contaRecebimentoId).toBe("12");
+    expect(clone.anexos).toEqual([]);
+    expect(clone.anexosParcelas).toEqual({});
+    const comBoleto = {
+      ...rascunhoValido(),
+      modalidade: "parcelado" as const,
+      quantidade: 2,
+      linhas: [
+        { numero: 1, valor: "1500,00", vencimento: "2026-03-31" },
+        { numero: 2, valor: "1500,00", vencimento: "2026-04-30" },
+      ],
+      anexosParcelas: {
+        1: [{ nome: "boleto-1.pdf", storagePath: "/manus-storage/receita_anexo_0123456789abcdef.pdf", tipo: "documento_cobranca" }],
+        2: [{ nome: "boleto-2.pdf", storagePath: "/manus-storage/receita_anexo_fedcba9876543210.pdf", tipo: "documento_cobranca" }],
+      },
+    };
+    expect(pedidosAnexoParcela(comBoleto)).toEqual([
+      { numero: 1, anexos: comBoleto.anexosParcelas[1] },
+      { numero: 2, anexos: comBoleto.anexosParcelas[2] },
+    ]);
+    expect(aplicarParcelamentoReceita(comBoleto, "avista").anexosParcelas).toEqual({});
+    expect(pedidosAnexoParcela({ ...comBoleto, modalidade: "unico", linhas: comBoleto.linhas.slice(0, 1) })).toEqual([]);
+    const duas = aplicarParcelamentoReceita(rascunhoValido(), "2");
+    expect(duas.modalidade).toBe("parcelado");
+    expect(duas.linhas).toHaveLength(2);
+    expect(rascunhoCloneDaReceita({
+      pessoaId: 4,
+      fazendaOrigemId: 8,
+      descricao: "Pedido 8.901",
+      valorOriginal: "2740.95",
+      dataCompetencia: "2026-12-04",
+      parcelas: [{ numero: 1, vencimento: "2027-01-04", valorOriginal: "2740.95" }],
+      apropriacoes: [{ categoriaId: 9, valor: "2740.95" }],
+      formaPagamento: "dinheiro vivo",
+      contaRecebimentoId: "abc",
+    })).toMatchObject({ formaPagamento: "", contaRecebimentoId: "", anexos: [] });
+  });
+
   it("cadastra receita à vista sem receber", () => {
     expect(validarReceitaManual({
       rascunho: rascunhoValido(),
@@ -276,6 +350,12 @@ describe("contasAReceberReceita — cadastro manual", () => {
     const folhas = categoriasParaReceita(categorias);
     expect(folhas.map(item => item.id)).toEqual([3, 2]);
     expect(nomeCategoriaReceita(folhas[1], categorias)).toBe("Pecuária · Venda de animais");
+    expect(categoriasParaReceita([
+      { id: 1, nome: "Vendas de Animais", tipo: "entrada", categoriaPaiId: null, ativa: true },
+      { id: 2, nome: "Bezerros", tipo: "entrada", categoriaPaiId: 1, ativa: true },
+      { id: 3, nome: "Outras Receitas", tipo: "entrada", categoriaPaiId: null, ativa: true },
+      { id: 4, nome: "Aluguel", tipo: "entrada", categoriaPaiId: 3, ativa: true },
+    ]).map(item => item.id)).toEqual([2, 4]);
     expect(centrosParaReceita([
       { id: 7, nome: "Geral", fazendaId: null, ativo: true },
       { id: 8, nome: "Pasto Norte", fazendaId: 3, ativo: true },
@@ -357,6 +437,8 @@ describe("contasAReceberReceita — cadastro manual", () => {
 
   it("a página de cadastro grava pelo V2 e o detalhe continua recebendo e estornando", () => {
     expect(cadastro).toContain("titulosCreateManual");
+    expect(cadastro).toContain("rateioFalhou || complementoFalhou");
+    expect(cadastro).toContain("caminhoListaApartirDaReceita(search)");
     expect(cadastro).toContain("idempotencyKey");
     expect(cadastro).toContain("novaChaveIdempotenciaTituloManual");
     expect(cadastro).toContain("Cadastrar Receita");
@@ -394,7 +476,7 @@ describe("contasAReceberReceita — cadastro manual", () => {
     expect(cadastro).toContain("PARCELAS_RECEITA");
     expect(cadastro).toContain("Mais de 12x");
     expect(cadastro).toContain("Parcelas");
-    expect(cadastro).toContain("sm:grid-cols-[52px_180px_180px_140px]");
+    expect(cadastro).toContain("sm:grid-cols-[52px_180px_180px_140px_minmax(120px,1fr)]");
     expect(cadastro).toContain(">R$<");
     expect(cadastro).toContain('placeholder="0,00"');
     expect(cadastro).toContain("Porcentagem da parcela");
@@ -433,6 +515,7 @@ describe("contasAReceberReceita — cadastro manual", () => {
     expect(rateio).toContain("Informações da categoria");
     expect(rateio).toContain("Listagem de centro de custo");
     expect(rateio).toContain("Adicionar linha");
+    expect(rateio).toContain("centrosLivresNoRateio");
     expect(rateio).toContain("Total rateado");
     expect(rateio).toContain("CampoValor");
     expect(rateio).toContain("Concluir");
@@ -450,12 +533,15 @@ describe("contasAReceberReceita — cadastro manual", () => {
     expect(cadastro).toContain("titulosApropriar");
     expect(cadastro).toContain("alternarRateioReceita");
     expect(cadastro).not.toContain('type="date"');
+    expect(cadastro).toContain("Anexar boleto da parcela");
+    expect(cadastro).toContain("anexosParcelas");
     expect(cadastro).toContain("Condição de pagamento");
     expect(cadastro.indexOf("Informações do lançamento")).toBeLessThan(cadastro.indexOf("Condição de pagamento"));
     expect(cadastro).toContain('h2 className="text-[#4ECDC4]"');
     expect(cadastro).not.toContain("MSG_RECEITA_SEM_CAIXA");
     expect(cadastro).toContain("Voltar");
     expect(page).toContain("caminhoNovaReceita");
+    expect(page).toContain("titulosComplementoReceita");
     expect(page).toContain("Resumo do Lançamento");
     expect(page).not.toContain("titulosCreateManual");
     expect(page).not.toContain("liquidacaoReceber");
@@ -471,8 +557,75 @@ describe("contasAReceberReceita — cadastro manual", () => {
     expect(nomeFormaReceita("boleto")).toBe("Boleto");
     expect(tipoAnexoReceitaValido("contrato")).toBe("contrato");
     expect(nomeTipoAnexoReceita("documento_cobranca")).toBe("Documento de Cobrança");
+    expect(nomeTipoAnexoReceita("comprovante")).toBe("Comprovante");
+    expect(tipoAnexoReceitaValido("comprovante")).toBe("comprovante");
     expect(tipoAnexoReceitaValido("nota")).toBeNull();
     expect(caminhoAnexoReceita("/manus-storage/receita_anexo_0123456789abcdef.pdf")).toBe(true);
     expect(caminhoAnexoReceita("/manus-storage/compra_doc_0123456789abcdef.pdf")).toBe(false);
+    expect(rotuloParcelamentoReceita({ quantidade: 1, dataCompetencia: "2026-12-05", vencimento: "2026-12-05" })).toBe("À vista");
+    expect(rotuloParcelamentoReceita({ quantidade: 1, dataCompetencia: "2026-12-05", vencimento: "2027-01-05" })).toBe("1x");
+    expect(rotuloParcelamentoReceita({ quantidade: 3, dataCompetencia: "2026-12-05", vencimento: "2026-12-05" })).toBe("3x");
+  });
+});
+
+describe("rateio sem categoria repetida", () => {
+  it("junta as linhas da mesma categoria e recusa repetir no salvamento", () => {
+    const juntas = juntarApropriacoesPorCategoria([
+      { categoriaId: 7, centroCustoId: 4, valor: "1000.00" },
+      { categoriaId: 7, centroCustoId: 4, valor: "250.00" },
+      { categoriaId: 8, centroCustoId: 4, valor: "1250.00" },
+    ]);
+    expect(juntas).toEqual([
+      { categoriaId: "7", centroCustoId: "4", valor: "1250,00" },
+      { categoriaId: "8", centroCustoId: "4", valor: "1250,00" },
+    ]);
+    const rascunho = {
+      ...rascunhoReceitaVazio("2026-12-04"),
+      rateio: true,
+      valorOriginal: "2500,00",
+      partes: [
+        parteRateioVazia("7", "4", "1000,00", "40"),
+        parteRateioVazia("7", "4", "250,00", "10"),
+        parteRateioVazia("8", "4", "1250,00", "50"),
+      ],
+    };
+    expect(erroRateioReceita(rascunho)).toBe(MSG_RECEITA_CATEGORIA_UNICA);
+    const livres = categoriasLivresNoRateio(
+      [{ id: "7", nome: "Leite" }, { id: "8", nome: "Máquinas" }, { id: "9", nome: "Serviço" }],
+      rascunho.partes,
+      1,
+    );
+    expect(livres.map(opcao => opcao.id)).toEqual(["7", "9"]);
+  });
+});
+
+describe("rateio sem centro repetido", () => {
+  it("tira o centro já usado da lista e recusa salvar duas linhas iguais", () => {
+    const centros = [
+      { centroCustoId: "8", valor: "4000,00", porcentagem: "50" },
+      { centroCustoId: "8", valor: "4000,00", porcentagem: "50" },
+    ];
+    expect(erroCentrosDaCategoria(centros, "8000,00")).toBe(MSG_RECEITA_CENTRO_UNICO);
+    expect(centrosLivresNoRateio(
+      [{ id: "8", nome: "Pecuária" }, { id: "9", nome: "Agricultura" }],
+      centros,
+      1,
+    ).map(opcao => opcao.id)).toEqual(["8", "9"]);
+    expect(centrosLivresNoRateio(
+      [{ id: "8", nome: "Pecuária" }, { id: "9", nome: "Agricultura" }],
+      [{ centroCustoId: "8", valor: "8000,00", porcentagem: "100" }, { centroCustoId: "", valor: "", porcentagem: "" }],
+      1,
+    ).map(opcao => opcao.id)).toEqual(["9"]);
+    const rascunho = {
+      ...rascunhoReceitaVazio("2026-12-04"),
+      rateio: true,
+      valorOriginal: "8000,00",
+      partes: [{
+        ...parteRateioVazia("7", "", "8000,00", "100"),
+        ratearCentros: true,
+        centros,
+      }],
+    };
+    expect(erroRateioReceita(rascunho)).toBe(MSG_RECEITA_CENTRO_UNICO);
   });
 });

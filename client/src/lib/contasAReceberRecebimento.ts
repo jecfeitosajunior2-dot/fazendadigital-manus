@@ -36,6 +36,15 @@ import {
 import { tituloEstaCancelado, type ParcelaV2Oficial, type TituloV2DetalheOficial } from "./contasAPagarListagem";
 
 export const ROTULO_REGISTRAR_RECEBIMENTO = "Registrar recebimento";
+export const ROTULO_INFORMAR_RECEBIMENTO = "Informar recebimento";
+
+export function parcelaPedidaNaQuery(search: string): number | null {
+  const bruto = search.startsWith("?") ? search.slice(1) : search;
+  const texto = new URLSearchParams(bruto).get("receber")?.trim() ?? "";
+  if (!/^\d+$/.test(texto)) return null;
+  const numero = Number(texto);
+  return Number.isInteger(numero) && numero > 0 ? numero : null;
+}
 export const MSG_RECEBIMENTO_REGISTRADO = "Recebimento registrado.";
 export const MSG_RECEBIMENTO_CONTA = "Selecione a conta do caixa.";
 export const MSG_RECEBIMENTO_DATA = "Informe uma data de recebimento válida.";

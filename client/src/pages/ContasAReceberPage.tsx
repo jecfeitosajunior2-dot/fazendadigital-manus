@@ -1,42 +1,66 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
+import { Paperclip } from "lucide-react";
 import { toast } from "sonner";
 import AppLayout from "@/components/AppLayout";
+import ParcelaReceberAvisos, { type AvisoExcluirParcela } from "@/components/ParcelaReceberAvisos";
+import { CloneActionIcon, DeleteActionIcon, EditActionIcon, RecebimentoActionIcon } from "@/components/icons/FarmActionIcons";
 import { PullToRefreshIndicator } from "@/components/PullToRefreshIndicator";
 import MobileCard from "@/components/MobileCard";
-import { FD_PRIMARY, FormDatePicker } from "@/components/FormFields";
+import TablePaginationFooter, { type TablePageSize } from "@/components/TablePaginationFooter";
+import { FD_PRIMARY, FormDatePicker, FormSelect } from "@/components/FormFields";
+import { SelectItem } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { formatDateBR, formatDateInputLocal } from "@/lib/date-utils";
+import { parcelaPodeSerExcluida, parcelaTemRecebimento } from "@/lib/contasAReceberCondicao";
 import { cn, formatCurrencyBrl } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
+import { MSG_FIN_TITULO_CANCELADO } from "@shared/financeiroNucleo";
 import type { TituloV2DetalheOficial, TituloV2ListaBruta } from "@/lib/contasAPagarListagem";
 import {
   FINANCEIRO_CONTAS_A_RECEBER_PATH,
   TEXTO_A_DEFINIR,
   contasAReceberDetalhePath,
+  contasAReceberParcelaPath,
   filtrarLinhasContasAReceber,
   filtrosContasAReceberTodasDatas,
   idsTitulosAReceber,
   intervaloFiltroVencimento,
   linhaCabeNoFiltroVencimento,
+  clienteDaLinha,
+  idsCategoriaDaApropriacao,
+  linhaPodeInformarRecebimento,
   linhaVencida,
   linhasDaListagemAReceber,
+  anexosVisiveisNaLinha,
   ordenarLinhasContasAReceber,
+  paginaDaListaReceber,
   periodoMesAnterior,
   periodoMesSeguinte,
   rotuloMesAno,
   rotuloSituacaoLinhaReceber,
+  textoResumoSecundarioReceber,
   vencimentoOuSaldoADefinir,
   type FiltroVencimentoReceber,
+  type AnexoVisivelNaLinha,
   type LinhaContasAReceber,
   detalhesDoUsuarioAutenticado,
 } from "@/lib/contasAReceberListagem";
 import { dataUltimoRecebimentoDaParcela } from "@/lib/contasAReceberDetalhe";
 import type { EventoHistoricoPagamentoOficial } from "@/lib/contasAPagarDetalhe";
-import { caminhoNovaReceita } from "@/lib/contasAReceberReceita";
+import { caminhoNovaReceita, guardarRascunhoReceita, rascunhoCloneDaReceita } from "@/lib/contasAReceberReceita";
+import { nomeTipoAnexoReceita } from "@shared/receitaComplemento";
+import { MSG_RECEBIMENTO_PARCELA_RECEBIDA, ROTULO_INFORMAR_RECEBIMENTO } from "@/lib/contasAReceberRecebimento";
+
+type AnexosDoTitulo = {
+  lancamento: AnexoVisivelNaLinha[];
+  parcelas: AnexoVisivelNaLinha[];
+};
+
+const anexosVazios: AnexosDoTitulo = { lancamento: [], parcelas: [] };
 
 function paramsDaQuery(search: string): URLSearchParams {
   const raw = search.startsWith("?") ? search.slice(1) : search;
@@ -45,6 +69,11 @@ function paramsDaQuery(search: string): URLSearchParams {
 
 function pesquisaDaQuery(search: string): string {
   return paramsDaQuery(search).get("q")?.trim() ?? "";
+}
+
+function fazendaDaQuery(search: string): string {
+  const valor = paramsDaQuery(search).get("fazenda")?.trim() ?? "";
+  return /^\d+$/.test(valor) ? valor : "";
 }
 
 function filtroDaQuery(search: string): FiltroVencimentoReceber {
@@ -61,7 +90,7 @@ function filtroDaQuery(search: string): FiltroVencimentoReceber {
   return { modo: "todas" };
 }
 
-function caminhoLista(pesquisa: string, filtro: FiltroVencimentoReceber): string {
+function caminhoLista(pesquisa: string, filtro: FiltroVencimentoReceber, fazendaId = ""): string {
   const params = new URLSearchParams();
   if (filtro.modo === "hoje") params.set("venc", "hoje");
   if (filtro.modo === "mes") params.set("venc", filtro.anoMes);
@@ -71,6 +100,7 @@ function caminhoLista(pesquisa: string, filtro: FiltroVencimentoReceber): string
     if (filtro.de) params.set("de", filtro.de);
     if (filtro.ate) params.set("ate", filtro.ate);
   }
+  if (/^\d+$/.test(fazendaId)) params.set("fazenda", fazendaId);
   if (pesquisa.trim()) params.set("q", pesquisa.trim());
   const qs = params.toString();
   return qs ? `${FINANCEIRO_CONTAS_A_RECEBER_PATH}?${qs}` : FINANCEIRO_CONTAS_A_RECEBER_PATH;
@@ -127,6 +157,7 @@ const TABLE_COLUMNS = [
   { key: "resumo", label: "Resumo do Lançamento", align: "left" as const },
   { key: "total", label: "Total", align: "right" as const },
   { key: "situacao", label: "Situação", align: "center" as const },
+  { key: "anexo", label: "", align: "center" as const },
   { key: "acoes", label: "Ações", align: "center" as const },
 ];
 
@@ -165,6 +196,18 @@ function formatarDataRecebimento(data: string | null): string {
   return formatDateBR(data);
 }
 
+function nomesCategoriaPorId(
+  ids: readonly number[],
+  categorias: ReadonlyArray<{ id: number; nome: string }>,
+): string[] {
+  const nomes: string[] = [];
+  for (const id of ids) {
+    const nome = categorias.find(categoria => categoria.id === id)?.nome.trim() ?? "";
+    if (nome && !nomes.includes(nome)) nomes.push(nome);
+  }
+  return nomes;
+}
+
 function textoAvisoLista(pesquisa: string, filtro: FiltroVencimentoReceber): string {
   if (pesquisa.trim()) return "Nenhuma conta a receber encontrada.";
   if (filtro.modo === "hoje") return "Nenhuma conta a receber com vencimento hoje.";
@@ -181,21 +224,32 @@ export default function ContasAReceberPage() {
   const utils = trpc.useUtils();
   const hojeISO = formatDateInputLocal();
   const [pesquisa, setPesquisa] = useState(() => pesquisaDaQuery(search));
+  const [fazendaId, setFazendaId] = useState(() => fazendaDaQuery(search));
   const [filtroVencimento, setFiltroVencimento] = useState<FiltroVencimentoReceber>(() => filtroDaQuery(search));
   const [painelPeriodoAberto, setPainelPeriodoAberto] = useState(false);
   const [rascunhoDe, setRascunhoDe] = useState("");
   const [rascunhoAte, setRascunhoAte] = useState("");
+  const [avisoExcluir, setAvisoExcluir] = useState<AvisoExcluirParcela | null>(null);
+  const [pagina, setPagina] = useState(1);
+  const [tamanhoPagina, setTamanhoPagina] = useState<TablePageSize>(100);
   const filtros = useMemo(
-    () => ({ ...filtrosContasAReceberTodasDatas(hojeISO), pesquisa }),
-    [hojeISO, pesquisa],
+    () => ({ ...filtrosContasAReceberTodasDatas(hojeISO), pesquisa, fazendaId }),
+    [hojeISO, pesquisa, fazendaId],
   );
   const [detalhes, setDetalhes] = useState<TituloV2DetalheOficial[] | null>(null);
+  const [categoriasPorTitulo, setCategoriasPorTitulo] = useState<Record<number, number[]>>({});
   const [recebimentos, setRecebimentos] = useState<Record<number, EventoHistoricoPagamentoOficial[]>>({});
+  const [anexosPorTitulo, setAnexosPorTitulo] = useState<Record<number, AnexosDoTitulo>>({});
   const [detalheErro, setDetalheErro] = useState<string | null>(null);
   const [detalheLoading, setDetalheLoading] = useState(false);
   const cargaSeq = useRef(0);
 
   const listQuery = trpc.financeiroV2.titulosList.useQuery();
+  const excluirParcela = trpc.financeiroV2.titulosExcluirParcelaReceita.useMutation();
+  const fazendasQuery = trpc.fazendas.list.useQuery();
+  const categoriasQuery = trpc.financeiroV2.categoriasList.useQuery();
+  const fazendas = [...(fazendasQuery.data ?? [])].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  const categorias = categoriasQuery.data ?? [];
 
   const carregarDetalhes = useCallback(async (titulos: TituloV2ListaBruta[]) => {
     const ordem = ++cargaSeq.current;
@@ -207,6 +261,8 @@ export default function ContasAReceberPage() {
         if (ordem === cargaSeq.current) {
           setDetalhes([]);
           setRecebimentos({});
+          setCategoriasPorTitulo({});
+          setAnexosPorTitulo({});
         }
         return;
       }
@@ -219,15 +275,29 @@ export default function ContasAReceberPage() {
         } catch {
           eventos = [];
         }
-        return { detalhe, eventos };
+        let anexos = anexosVazios;
+        try {
+          const complemento = await utils.financeiroV2.titulosComplementoReceita.fetch({ tituloId: id });
+          anexos = {
+            lancamento: (complemento.anexos ?? []).map(anexo => ({ ...anexo, parcelaId: anexo.parcelaId ?? null })),
+            parcelas: (complemento.anexosDasParcelas ?? []).map(anexo => ({ ...anexo, parcelaId: anexo.parcelaId ?? null })),
+          };
+        } catch {
+          anexos = anexosVazios;
+        }
+        return { detalhe, eventos, anexos, categorias: idsCategoriaDaApropriacao(detalhe.apropriacoes ?? []) };
       }));
       if (ordem !== cargaSeq.current) return;
       setDetalhes(pares.map(par => par.detalhe) as TituloV2DetalheOficial[]);
       setRecebimentos(Object.fromEntries(pares.map(par => [par.detalhe.id, par.eventos])));
+      setAnexosPorTitulo(Object.fromEntries(pares.map(par => [par.detalhe.id, par.anexos])));
+      setCategoriasPorTitulo(Object.fromEntries(pares.map(par => [par.detalhe.id, par.categorias])));
     } catch (erro) {
       if (ordem !== cargaSeq.current) return;
       setDetalhes(null);
       setRecebimentos({});
+      setAnexosPorTitulo({});
+      setCategoriasPorTitulo({});
       setDetalheErro(erro instanceof Error ? erro.message : "Não foi possível carregar as contas a receber.");
     } finally {
       if (ordem === cargaSeq.current) setDetalheLoading(false);
@@ -257,8 +327,9 @@ export default function ContasAReceberPage() {
   useEffect(() => {
     const params = paramsDaQuery(search);
     const q = params.get("q")?.trim() ?? "";
+    const fazenda = fazendaDaQuery(search);
     const proximoFiltro = filtroDaQuery(search);
-    const destino = caminhoLista(q, proximoFiltro);
+    const destino = caminhoLista(q, proximoFiltro, fazenda);
     const atual = search.startsWith("?") ? search : search ? `?${search}` : "";
     const destinoSearch = destino.includes("?") ? destino.slice(destino.indexOf("?")) : "";
     if (atual !== destinoSearch) {
@@ -266,12 +337,19 @@ export default function ContasAReceberPage() {
       return;
     }
     setPesquisa(q);
+    setFazendaId(fazenda);
     setFiltroVencimento(proximoFiltro);
   }, [search, setLocation]);
 
   const definirFiltroVencimento = (proximo: FiltroVencimentoReceber) => {
     setFiltroVencimento(proximo);
-    setLocation(caminhoLista(pesquisa, proximo), { replace: true });
+    setLocation(caminhoLista(pesquisa, proximo, fazendaId), { replace: true });
+  };
+
+  const definirFazenda = (proxima: string) => {
+    const id = /^\d+$/.test(proxima) ? proxima : "";
+    setFazendaId(id);
+    setLocation(caminhoLista(pesquisa, filtroVencimento, id), { replace: true });
   };
 
   const abrirPainelPeriodo = () => {
@@ -289,10 +367,113 @@ export default function ContasAReceberPage() {
     setPainelPeriodoAberto(false);
   };
 
-  const abrirDetalhe = (tituloId: number) => {
-    const base = contasAReceberDetalhePath(tituloId);
-    const qs = caminhoLista(pesquisa, filtroVencimento).split("?")[1];
+  const abrirDetalhe = (linha: LinhaContasAReceber) => {
+    const qs = caminhoLista(pesquisa, filtroVencimento, fazendaId).split("?")[1] ?? "";
+    if (linha.parcelaId != null) {
+      setLocation(contasAReceberParcelaPath(linha.tituloId, linha.parcelaId, qs));
+      return;
+    }
+    const base = contasAReceberDetalhePath(linha.tituloId);
     setLocation(qs ? `${base}?${qs}` : base);
+  };
+
+  const consultaDaLinha = () => new URLSearchParams(caminhoLista(pesquisa, filtroVencimento, fazendaId).split("?")[1] ?? "");
+
+  const informarRecebimento = (linha: LinhaContasAReceber) => {
+    if (!linhaPodeInformarRecebimento(linha)) {
+      toast.error(linha.estado === "cancelado" ? MSG_FIN_TITULO_CANCELADO : MSG_RECEBIMENTO_PARCELA_RECEBIDA);
+      return;
+    }
+    if (linha.parcelaId == null) return;
+    const params = consultaDaLinha();
+    params.set("receber", String(linha.parcelaId));
+    setLocation(`${contasAReceberDetalhePath(linha.tituloId)}?${params.toString()}`);
+  };
+
+  const editarReceita = (linha: LinhaContasAReceber) => {
+    const params = consultaDaLinha();
+    if (linha.parcelaId == null) {
+      params.set("editar", "1");
+      setLocation(`${contasAReceberDetalhePath(linha.tituloId)}?${params.toString()}`);
+      return;
+    }
+    const destino = contasAReceberParcelaPath(linha.tituloId, linha.parcelaId, params.toString());
+    setLocation(destino.includes("?") ? `${destino}&editar=1` : `${destino}?editar=1`);
+  };
+
+  const clonarReceita = async (linha: LinhaContasAReceber) => {
+    const titulo = detalhes?.find(item => item.id === linha.tituloId);
+    if (!titulo) {
+      toast.error("Aguarde a lista carregar para clonar.");
+      return;
+    }
+    const apropriacoes = (titulo as TituloV2DetalheOficial & {
+      apropriacoes?: Array<{ categoriaId?: number | null; centroCustoId?: number | null; valor: string | number }>;
+    }).apropriacoes ?? [];
+    let formaPagamento: string | null = null;
+    let contaRecebimentoId: number | null = null;
+    try {
+      const complemento = await utils.financeiroV2.titulosComplementoReceita.fetch({ tituloId: linha.tituloId });
+      formaPagamento = complemento.formaPagamento;
+      contaRecebimentoId = complemento.contaRecebimentoId;
+    } catch {
+      formaPagamento = null;
+      contaRecebimentoId = null;
+    }
+    guardarRascunhoReceita(rascunhoCloneDaReceita({
+      pessoaId: titulo.pessoaId,
+      fazendaOrigemId: titulo.fazendaOrigemId,
+      descricao: titulo.descricao,
+      valorOriginal: titulo.valorOriginal,
+      dataCompetencia: titulo.dataCompetencia,
+      observacoes: titulo.observacoes,
+      parcelas: titulo.parcelas,
+      apropriacoes,
+      formaPagamento,
+      contaRecebimentoId,
+    }));
+    setLocation(caminhoNovaReceita(search));
+  };
+
+  const abrirExclusao = (linha: LinhaContasAReceber) => {
+    const nome = linha.descricao.trim() || "lançamento";
+    const dataBr = linha.vencimento ? formatDateBR(linha.vencimento) : null;
+    const detalhe = detalhes?.find(item => item.id === linha.tituloId) as (TituloV2DetalheOficial & {
+      apropriacoes?: Array<{ valor: string | number }>;
+    }) | undefined;
+    const podeExcluir = Boolean(
+      linha.parcelaId != null
+      && detalhe
+      && parcelaPodeSerExcluida({
+        recebida: parcelaTemRecebimento(linha),
+        valorTitulo: detalhe.valorOriginal,
+        valorParcela: linha.valor,
+        categorias: (detalhe.apropriacoes ?? []).map(item => item.valor),
+      }),
+    );
+    setAvisoExcluir({
+      tituloId: linha.tituloId,
+      parcelaId: linha.parcelaId,
+      nome,
+      data: dataBr && dataBr !== "—" ? dataBr : null,
+      podeExcluir,
+    });
+  };
+
+  const confirmarExclusao = async () => {
+    if (!avisoExcluir?.podeExcluir || avisoExcluir.parcelaId == null) return;
+    try {
+      await excluirParcela.mutateAsync({
+        tituloId: avisoExcluir.tituloId,
+        parcelaId: avisoExcluir.parcelaId,
+      });
+      toast.success("Parcela excluída.");
+      setAvisoExcluir(null);
+      await utils.financeiroV2.titulosList.invalidate();
+    } catch (erro) {
+      const falha = erro as { message?: string };
+      toast.error(falha.message?.trim() || "Não foi possível excluir a parcela.");
+    }
   };
 
   const userId = user?.id;
@@ -306,11 +487,28 @@ export default function ContasAReceberPage() {
         .filter(linha => linhaCabeNoFiltroVencimento(linha.vencimento, filtroVencimento, hojeISO)),
     );
   }, [detalhes, filtroVencimento, filtros, hojeISO, userId]);
+  const recorte = useMemo(
+    () => paginaDaListaReceber(linhas, pagina, tamanhoPagina),
+    [linhas, pagina, tamanhoPagina],
+  );
+  const linhasDaPagina = recorte.itens;
+
+  useEffect(() => {
+    setPagina(1);
+  }, [search]);
+
+  useEffect(() => {
+    if (recorte.pagina !== pagina) setPagina(recorte.pagina);
+  }, [pagina, recorte.pagina]);
 
   const loading = listQuery.isLoading || detalheLoading || (listQuery.isSuccess && detalhes === null && !detalheErro);
   const avisoLista = textoAvisoLista(pesquisa, filtroVencimento);
   const erro = listQuery.error?.message ?? detalheErro;
   const textoTotalPeriodo = erro || loading ? "—" : formatarValorOficial(somarValoresLinhas(linhas));
+  const resumoDaLinha = (linha: LinhaContasAReceber) => textoResumoSecundarioReceber(
+    nomesCategoriaPorId(categoriasPorTitulo[linha.tituloId] ?? [], categorias),
+    clienteDaLinha(linha),
+  );
 
   return (
     <AppLayout>
@@ -472,6 +670,22 @@ export default function ContasAReceberPage() {
               <span className="material-icons text-[18px]">chevron_right</span>
             </button>
           </div>
+          <div className="w-[240px] min-w-[180px]">
+            <FormSelect
+              variant="light"
+              value={fazendaId || "todas"}
+              onChange={definirFazenda}
+              placeholder="Todas as fazendas"
+              triggerClassName="h-11 min-h-[44px] text-[14px]"
+            >
+              <SelectItem value="todas">Todas as fazendas</SelectItem>
+              {fazendas.map(fazenda => (
+                <SelectItem key={fazenda.id} value={String(fazenda.id)}>
+                  {fazenda.nome}
+                </SelectItem>
+              ))}
+            </FormSelect>
+          </div>
           <p className="ml-auto flex items-baseline gap-2" aria-label="Total do período">
             <span className="uppercase text-gray-500" style={estiloCabecalho}>Total do período</span>
             <span className="tabular-nums text-gray-800" style={{ fontFamily: "'Inter', sans-serif", fontSize: "16px", fontWeight: 600 }}>
@@ -504,22 +718,40 @@ export default function ContasAReceberPage() {
                   </p>
                 ) : (
                   <>
-                    {linhas.map(linha => {
+                    {linhasDaPagina.map(linha => {
                       const recebimento = dataUltimoRecebimentoDaParcela(recebimentos[linha.tituloId] ?? [], linha.parcelaId);
+                      const resumo = resumoDaLinha(linha);
                       return (
                       <MobileCard
                         key={linha.key}
-                        onClick={() => abrirDetalhe(linha.tituloId)}
-                        title={linha.descricao || "Sem resumo"}
-                        subtitle={formatarVencimentoLinha(linha.vencimento)}
+                        title={(
+                          <span className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => abrirDetalhe(linha)}
+                              className="text-left text-[#0E7490] hover:underline"
+                            >
+                              {linha.descricao || "Sem resumo"}
+                            </button>
+                            <ClipeAnexos arquivos={arquivosDaLinha(linha, anexosPorTitulo)} />
+                          </span>
+                        )}
+                        subtitle={resumo || undefined}
                         badge={
                           <span className="text-[12px] font-medium" style={{ color: corSituacaoLinha(linha) }}>
                             {rotuloSituacaoLinhaReceber(linha)}
                           </span>
                         }
                         fields={[
+                          { label: "Vencimento", value: formatarVencimentoLinha(linha.vencimento) },
                           { label: "Recebimento", value: formatarDataRecebimento(recebimento) },
                           { label: "Total", value: formatarValorOficial(linha.valor), emphasis: true },
+                        ]}
+                        actions={[
+                          { icon: "edit", label: "Editar", onClick: () => editarReceita(linha) },
+                          { icon: "content_copy", label: "Clonar", onClick: () => { void clonarReceita(linha); } },
+                          { icon: "payments", label: ROTULO_INFORMAR_RECEBIMENTO, onClick: () => informarRecebimento(linha) },
+                          { icon: "delete", label: "Excluir", onClick: () => abrirExclusao(linha), variant: "danger" },
                         ]}
                       />
                       );
@@ -533,9 +765,10 @@ export default function ContasAReceberPage() {
                     <colgroup>
                       <col style={{ width: "14%" }} />
                       <col style={{ width: "14%" }} />
-                      <col style={{ width: "34%" }} />
+                      <col style={{ width: "28%" }} />
                       <col style={{ width: "14%" }} />
                       <col style={{ width: "12%" }} />
+                      <col style={{ width: "6%" }} />
                       <col style={{ width: "12%" }} />
                     </colgroup>
                     <thead className="bg-gray-50 border-b border-gray-200">
@@ -551,7 +784,7 @@ export default function ContasAReceberPage() {
                             )}
                             style={estiloCabecalho}
                           >
-                            {col.label}
+                            {col.key === "anexo" ? <span className="sr-only">Anexo</span> : col.label}
                           </th>
                         ))}
                       </tr>
@@ -575,14 +808,14 @@ export default function ContasAReceberPage() {
                           </td>
                         </tr>
                       )}
-                      {!loading && linhas.map(linha => {
+                      {!loading && linhasDaPagina.map(linha => {
                         const vencida = linhaVencida(linha, hojeISO);
                         const recebimento = dataUltimoRecebimentoDaParcela(recebimentos[linha.tituloId] ?? [], linha.parcelaId);
+                        const resumo = resumoDaLinha(linha);
                         return (
                           <tr
                             key={linha.key}
-                            className="border-t border-gray-50 hover:bg-gray-50/50 cursor-pointer"
-                            onClick={() => abrirDetalhe(linha.tituloId)}
+                            className="border-t border-gray-50 hover:bg-gray-50/50"
                           >
                             <td className={cn("px-3 py-2 text-center tabular-nums text-gray-700", vencida && "text-red-700 font-medium")} style={estiloInfo}>
                               {formatarVencimentoLinha(linha.vencimento)}
@@ -591,7 +824,16 @@ export default function ContasAReceberPage() {
                               {formatarDataRecebimento(recebimento)}
                             </td>
                             <td className="px-3 py-2 text-gray-700" style={estiloInfo}>
-                              <div className="truncate">{linha.descricao || "—"}</div>
+                              <button
+                                type="button"
+                                onClick={() => abrirDetalhe(linha)}
+                                className="block max-w-full truncate text-left text-[#0E7490] hover:underline"
+                              >
+                                {linha.descricao || "—"}
+                              </button>
+                              {resumo ? (
+                                <div className="truncate text-[12px] text-gray-500">{resumo}</div>
+                              ) : null}
                             </td>
                             <td className="px-3 py-2 text-right tabular-nums text-gray-700" style={estiloInfo}>
                               {formatarValorOficial(linha.valor)}
@@ -602,9 +844,15 @@ export default function ContasAReceberPage() {
                               </span>
                             </td>
                             <td className="px-3 py-2 text-center">
+                              <ClipeAnexos arquivos={arquivosDaLinha(linha, anexosPorTitulo)} />
+                            </td>
+                            <td className="px-3 py-2 text-center">
                               <AcoesReceber
                                 resumo={linha.descricao}
-                                onAbrir={() => abrirDetalhe(linha.tituloId)}
+                                onEditar={() => editarReceita(linha)}
+                                onClonar={() => { void clonarReceita(linha); }}
+                                onReceber={() => informarRecebimento(linha)}
+                                onExcluir={() => abrirExclusao(linha)}
                               />
                             </td>
                           </tr>
@@ -613,16 +861,112 @@ export default function ContasAReceberPage() {
                     </tbody>
                   </table>
               </div>
+              {!loading && linhas.length > 0 ? (
+                <div className="border-t border-gray-200">
+                  <TablePaginationFooter
+                    page={recorte.pagina}
+                    pageSize={tamanhoPagina}
+                    totalItems={linhas.length}
+                    itemLabel={linhas.length === 1 ? "lançamento" : "lançamentos"}
+                    hideNavOnSinglePage
+                    onPageChange={setPagina}
+                    onPageSizeChange={tamanho => {
+                      setTamanhoPagina(tamanho);
+                      setPagina(1);
+                    }}
+                  />
+                </div>
+              ) : null}
             </>
           )}
         </div>
       </div>
+      <ParcelaReceberAvisos
+        aviso={avisoExcluir}
+        enviando={excluirParcela.isPending}
+        onFechar={() => { if (!excluirParcela.isPending) setAvisoExcluir(null); }}
+        onConfirmar={() => { void confirmarExclusao(); }}
+      />
     </AppLayout>
   );
 }
 
-function AcoesReceber({ resumo, onAbrir }: { resumo: string; onAbrir: () => void }) {
+function arquivosDaLinha(linha: LinhaContasAReceber, mapa: Record<number, AnexosDoTitulo>): AnexoVisivelNaLinha[] {
+  const grupo = mapa[linha.tituloId];
+  return anexosVisiveisNaLinha({
+    totalParcelas: linha.totalParcelas,
+    parcelaId: linha.parcelaId,
+    anexosLancamento: grupo?.lancamento ?? [],
+    anexosDasParcelas: grupo?.parcelas ?? [],
+  });
+}
+
+function rotuloAnexoLista(arquivo: AnexoVisivelNaLinha): string {
+  const tipo = nomeTipoAnexoReceita(arquivo.tipo);
+  return tipo ? `${arquivo.nomeOriginal} · ${tipo}` : arquivo.nomeOriginal;
+}
+
+function ClipeAnexos({ arquivos }: { arquivos: AnexoVisivelNaLinha[] }) {
+  if (arquivos.length === 0) return null;
+  const classe = "inline-flex h-8 w-8 items-center justify-center rounded-full text-gray-500 hover:bg-gray-50 hover:text-[#0E7490]";
+  if (arquivos.length === 1) {
+    const arquivo = arquivos[0]!;
+    const rotulo = rotuloAnexoLista(arquivo);
+    return (
+      <a href={arquivo.storagePath} target="_blank" rel="noreferrer" aria-label={rotulo} title={rotulo} className={classe}>
+        <Paperclip className="h-4 w-4" aria-hidden="true" />
+      </a>
+    );
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" aria-label="Anexos" title="Anexos" className={classe}>
+          <Paperclip className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-[220px]">
+        {arquivos.map(arquivo => {
+          const tipo = nomeTipoAnexoReceita(arquivo.tipo);
+          return (
+            <DropdownMenuItem key={arquivo.id} asChild>
+              <a
+                href={arquivo.storagePath}
+                target="_blank"
+                rel="noreferrer"
+                title={rotuloAnexoLista(arquivo)}
+                className="w-full min-w-0 cursor-pointer flex-col items-start gap-0 py-1.5"
+              >
+                <span className="block w-full min-w-0 truncate text-[13px] leading-4 text-[#374151]">{arquivo.nomeOriginal}</span>
+                {tipo ? <span className="block w-full min-w-0 truncate text-[11px] leading-4 text-gray-500">{tipo}</span> : null}
+              </a>
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function AcoesReceber({
+  resumo,
+  onEditar,
+  onClonar,
+  onReceber,
+  onExcluir,
+}: {
+  resumo: string;
+  onEditar: () => void;
+  onClonar: () => void;
+  onReceber: () => void;
+  onExcluir: () => void;
+}) {
   const nome = resumo.trim() || "lançamento";
+  const item = "text-[12px] cursor-pointer gap-2 text-[#586168] focus:text-white data-[highlighted]:text-white";
+  const parar = (evento: { stopPropagation: () => void }, acao: () => void) => {
+    evento.stopPropagation();
+    acao();
+  };
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -635,15 +979,25 @@ function AcoesReceber({ resumo, onAbrir }: { resumo: string; onAbrir: () => void
           <span className="material-icons text-[20px]">more_vert</span>
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" side="bottom" collisionPadding={8} className="min-w-[150px] z-[100]">
+      <DropdownMenuContent align="end" side="bottom" collisionPadding={8} className="min-w-[210px] z-[100]">
+        <DropdownMenuItem className={item} onClick={evento => parar(evento, onEditar)}>
+          <EditActionIcon size={16} style={{ color: "currentColor" }} />
+          Editar
+        </DropdownMenuItem>
+        <DropdownMenuItem className={item} onClick={evento => parar(evento, onClonar)}>
+          <CloneActionIcon size={16} style={{ color: "currentColor" }} />
+          Clonar
+        </DropdownMenuItem>
+        <DropdownMenuItem className={item} onClick={evento => parar(evento, onReceber)}>
+          <RecebimentoActionIcon size={16} style={{ color: "currentColor" }} />
+          {ROTULO_INFORMAR_RECEBIMENTO}
+        </DropdownMenuItem>
         <DropdownMenuItem
-          className="text-[12px] cursor-pointer gap-2 text-[#586168] focus:text-white data-[highlighted]:text-white"
-          onClick={evento => {
-            evento.stopPropagation();
-            onAbrir();
-          }}
+          className="text-[12px] cursor-pointer gap-2 text-[#DC2626] focus:text-white data-[highlighted]:text-white"
+          onClick={evento => parar(evento, onExcluir)}
         >
-          Abrir
+          <DeleteActionIcon size={16} style={{ color: "currentColor" }} />
+          Excluir
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -8,6 +8,7 @@ import {
   MSG_RECEITA_CENTROS,
   caminhoNovaReceita,
   centrosIniciaisDaParte,
+  centrosLivresNoRateio,
   centrosParaReceita,
   concluirCentrosDaParte,
   definirPorcentagemDoCentro,
@@ -131,7 +132,7 @@ export default function ContasAReceberRateioPage() {
                   <CampoBusca
                     value={centro.centroCustoId}
                     placeholder="Digite o centro de custo"
-                    opcoes={opcoes}
+                    opcoes={centrosLivresNoRateio(opcoes, centros, posicao)}
                     onChange={centroCustoId => atualizar(posicao, { ...centro, centroCustoId })}
                   />
                 </Campo>

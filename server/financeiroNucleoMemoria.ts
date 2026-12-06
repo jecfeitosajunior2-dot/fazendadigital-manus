@@ -178,6 +178,19 @@ export function criarStore(opts?: { deadlocksRestantes?: number }): FinanceiroNu
       const t = state.titulos.find(x => x.id === tituloId && x.userId === userId);
       if (t) t.condicaoStatus = condicao;
     },
+    async updateTituloReceita(userId, tituloId, patch) {
+      const t = state.titulos.find(x => x.id === tituloId && x.userId === userId);
+      if (!t) return;
+      t.descricao = patch.descricao;
+      t.observacoes = patch.observacoes;
+      t.valorOriginal = patch.valorOriginal;
+      if (patch.pessoaId != null && patch.contraparteNomeSnapshot != null) {
+        t.pessoaId = patch.pessoaId;
+        t.contraparteNomeSnapshot = patch.contraparteNomeSnapshot;
+      }
+      if (patch.dataCompetencia) t.dataCompetencia = patch.dataCompetencia;
+      if (patch.fazendaOrigemId != null) t.fazendaOrigemId = patch.fazendaOrigemId;
+    },
     async cancelarTitulo(userId, tituloId, _motivo, _em) {
       const t = state.titulos.find(x => x.id === tituloId && x.userId === userId);
       if (t) t.estado = "cancelado";
@@ -191,6 +204,12 @@ export function criarStore(opts?: { deadlocksRestantes?: number }): FinanceiroNu
     async listParcelasPorIds(userId, ids) {
       return state.parcelas.filter(p => p.userId === userId && ids.includes(p.id));
     },
+    async updateParcelaReceita(userId, parcelaId, patch) {
+      const parcela = state.parcelas.find(item => item.id === parcelaId && item.userId === userId);
+      if (!parcela) return;
+      parcela.vencimento = patch.vencimento;
+      parcela.valorOriginal = patch.valorOriginal;
+    },
     async insertParcela(row) {
       const created = { ...row, id: id() };
       state.parcelas.push(created);
@@ -198,6 +217,9 @@ export function criarStore(opts?: { deadlocksRestantes?: number }): FinanceiroNu
     },
     async deleteParcelasTitulo(userId, tituloId) {
       state.parcelas = state.parcelas.filter(p => !(p.userId === userId && p.tituloId === tituloId));
+    },
+    async deleteParcela(userId, parcelaId) {
+      state.parcelas = state.parcelas.filter(p => !(p.userId === userId && p.id === parcelaId));
     },
     async findLiquidacao(userId, liquidacaoId) {
       return state.liquidacoes.find(l => l.id === liquidacaoId && l.userId === userId) ?? null;

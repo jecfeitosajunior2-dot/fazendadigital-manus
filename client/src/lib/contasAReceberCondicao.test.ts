@@ -15,16 +15,23 @@ import {
   MSG_PARCELAS_ATUALIZADAS,
   MSG_PARCELAS_DEFINIDAS,
   ROTULO_DEFINIR_PARCELAS,
+  ROTULO_EDITAR_PARCELA,
   ROTULO_EDITAR_PARCELAS,
   acaoCondicaoRecebimentoTitulo,
   aplicarModalidadeCondicao,
   aplicarQuantidadeParcelas,
   diferencaParcelasRascunho,
   mensagemErroDefinirParcelasReceber,
+  parcelaPodeSerExcluida,
+  parcelaTemRecebimento,
+  textoExclusaoParcela,
+  rascunhoComParcelaAlterada,
   rascunhoInicialDaCondicao,
+  totalQueAcompanhaParcela,
   textoConfirmacaoParcelasReceber,
   tituloTemRecebimentoEfetivo,
   validarCondicaoRecebimento,
+  valoresIniciaisDaParcela,
   vencimentoISOValido,
   type RascunhoCondicaoPagamento,
 } from "./contasAReceberCondicao";
@@ -33,10 +40,14 @@ import type { TituloV2DetalheOficial } from "./contasAPagarListagem";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const page = readFileSync(resolve(here, "../pages/ContasAReceberDetalhePage.tsx"), "utf8");
+const parcelaPage = readFileSync(resolve(here, "../pages/ContasAReceberParcelaPage.tsx"), "utf8");
+const lancamentoPage = readFileSync(resolve(here, "../pages/ContasAReceberLancamentoPage.tsx"), "utf8");
 const lista = readFileSync(resolve(here, "../pages/ContasAReceberPage.tsx"), "utf8");
+const avisoParcela = readFileSync(resolve(here, "../components/ParcelaReceberAvisos.tsx"), "utf8");
 const pagarPage = readFileSync(resolve(here, "../pages/ContasAPagarDetalhePage.tsx"), "utf8");
 const nucleo = readFileSync(resolve(here, "../../../server/financeiroNucleo.ts"), "utf8");
 const v2Router = readFileSync(resolve(here, "../../../server/financeiroV2Router.ts"), "utf8");
+const complementoDb = readFileSync(resolve(here, "../../../server/receitaComplementoDb.ts"), "utf8");
 const legado = readFileSync(resolve(here, "../pages/FinancialManagementPage.tsx"), "utf8");
 
 function titulo(parcial: Partial<TituloV2DetalheOficial> = {}): TituloV2DetalheOficial {
@@ -266,6 +277,117 @@ describe("contasAReceberCondicao — restrições oficiais", () => {
     expect(MSG_PARCELAS_DEFINIDAS).toMatch(/definidas/);
     expect(MSG_PARCELAS_ATUALIZADAS).toMatch(/atualizadas/);
     expect(MSG_CONFIRMAR_PARCELAS).toBe("Confirmar parcelas?");
+  });
+});
+
+describe("contasAReceberCondicao — uma parcela", () => {
+  it("altera só a parcela pedida e recusa soma diferente do título", () => {
+    const alvo = titulo({
+      valorOriginal: "300.00",
+      parcelas: [
+        { id: 1, tituloId: 80, numero: 1, vencimento: "2026-11-10T00:00:00.000Z", valorOriginal: "150.00", saldoPrincipal: 150, principalLiquidado: 0, quitada: false },
+        { id: 2, tituloId: 80, numero: 2, vencimento: "2026-12-10", valorOriginal: "150.00", saldoPrincipal: 150, principalLiquidado: 0, quitada: false },
+      ],
+    });
+    expect(valoresIniciaisDaParcela(alvo.parcelas[1]!)).toEqual({ valor: "150,00", vencimento: "2026-12-10" });
+    expect(valoresIniciaisDaParcela(alvo.parcelas[0]!)).toEqual({ valor: "150,00", vencimento: "2026-11-10" });
+    const mantendo = rascunhoComParcelaAlterada(alvo, 2, { valor: "150,00", vencimento: "2027-01-15" });
+    expect(mantendo?.linhas).toEqual([
+      { numero: 1, valor: "150,00", vencimento: "2026-11-10" },
+      { numero: 2, valor: "150,00", vencimento: "2027-01-15" },
+    ]);
+    const validado = validarCondicaoRecebimento({ titulo: alvo, userId: 1, rascunho: mantendo! });
+    expect(validado.ok).toBe(true);
+    const quebrado = rascunhoComParcelaAlterada(alvo, 2, { valor: "200,00", vencimento: "2026-12-10" });
+    expect(validarCondicaoRecebimento({ titulo: alvo, userId: 1, rascunho: quebrado! })).toMatchObject({
+      ok: false,
+      erros: { geral: MSG_FIN_PARCELAS_SOMA },
+    });
+    expect(rascunhoComParcelaAlterada(alvo, 99, { valor: "1,00", vencimento: "2026-12-10" })).toBeNull();
+    expect(ROTULO_EDITAR_PARCELA).toBe("Editar parcela");
+    expect(parcelaPage).toContain("ROTULO_EDITAR_PARCELA");
+    expect(parcelaPage).toContain("Detalhes da parcela");
+    expect(parcelaPage).toContain("Ver o lançamento");
+    expect(parcelaPage).not.toContain("Para ver o lançamento inteiro");
+    expect(parcelaPage).not.toContain("Outras ações");
+    expect(parcelaPage).not.toContain("ROTULO_INFORMAR_RECEBIMENTO");
+    expect(parcelaPage).toContain('get("editar") === "1"');
+    expect(parcelaPage).toContain("onClick={voltar}");
+    expect(parcelaPage).not.toContain("modoEditar ? irParaLeitura : voltar");
+    expect(parcelaPage).toContain("titulosAtualizarParcelaReceita");
+    expect(parcelaPage).toContain("anexosParcela");
+    expect(parcelaPage).toContain("parcelaId: parcelaId ?? undefined");
+    expect(parcelaPage).toContain("Forma de pagamento");
+    expect(parcelaPage).toContain("Observações");
+    expect(parcelaPage).toContain("Anexo");
+    expect(parcelaPage).toContain("Escolher arquivo");
+    expect(parcelaPage).toContain("Adicionar arquivo");
+    expect(parcelaPage).toContain("Do lançamento");
+    expect(parcelaPage).toContain("Desta parcela");
+    expect(parcelaPage).toContain("variasParcelas");
+    expect(parcelaPage).toContain("rotuloParcelamentoReceita");
+    expect(parcelaPage).toContain("...(variasParcelas ?");
+    expect(complementoDb).toContain("anexos !== undefined && await tabelaExiste");
+    expect(parcelaPage).toContain("complementoQuery.data?.anexos");
+    expect(parcelaPage).toContain("Tipo de anexo");
+    expect(parcelaPage).not.toContain("Anexar arquivo");
+    expect(parcelaPage).toContain("Editar lançamento");
+    expect(parcelaPage).not.toContain("Juros");
+    expect(parcelaPage).not.toContain("Recebimento parcelado");
+    expect(totalQueAcompanhaParcela("2740.95", "685.23", "700")).toBe(275572);
+    expect(totalQueAcompanhaParcela("100.00", "100.00", "0")).toBeNull();
+    expect(parcelaTemRecebimento({ principalLiquidado: "10.00", quitada: false })).toBe(true);
+    expect(parcelaTemRecebimento({ principalLiquidado: 0, quitada: false })).toBe(false);
+    expect(parcelaPodeSerExcluida({
+      recebida: false,
+      valorTitulo: "1000.00",
+      valorParcela: "300.00",
+      categorias: ["600.00", "400.00"],
+    })).toBe(true);
+    expect(parcelaPodeSerExcluida({
+      recebida: true,
+      valorTitulo: "1000.00",
+      valorParcela: "300.00",
+      categorias: ["600.00", "400.00"],
+    })).toBe(false);
+    expect(parcelaPodeSerExcluida({
+      recebida: false,
+      valorTitulo: "80.00",
+      valorParcela: "80.00",
+      categorias: ["80.00"],
+    })).toBe(false);
+    expect(parcelaPodeSerExcluida({
+      recebida: false,
+      valorTitulo: "300.00",
+      valorParcela: "100.00",
+      categorias: ["0.01", "299.99"],
+    })).toBe(false);
+    expect(textoExclusaoParcela("Pedido 8.901", "04/01/2027", true))
+      .toBe("A parcela de 04/01/2027 de \"Pedido 8.901\" será excluída.");
+    expect(textoExclusaoParcela("Pedido 8.901", "04/01/2027", false))
+      .toBe("A parcela de 04/01/2027 de \"Pedido 8.901\" não pode ser excluída.");
+    expect(avisoParcela).toContain("Excluir parcela");
+    expect(avisoParcela).toContain("Não é possível excluir a parcela");
+    expect(avisoParcela).toContain("Entendi");
+    expect(avisoParcela).toContain("Cancelar");
+    expect(lista).toContain("parcelaPodeSerExcluida");
+    expect(parcelaPage).not.toContain("Quantidade de parcelas");
+    expect(lancamentoPage).toContain("titulosAtualizarLancamentoReceita");
+    expect(lancamentoPage).toContain("Escolher arquivo");
+    expect(lancamentoPage).toContain("Adicionar arquivo");
+    expect(lancamentoPage).toContain("Tipo de anexo");
+    expect(lancamentoPage).toContain("titulosComplementoReceita");
+    expect(lancamentoPage).not.toContain("Anexar boleto da parcela");
+    expect(lancamentoPage).toContain("fazendaOrigemId");
+    expect(lancamentoPage).toContain("FormInput");
+    expect(lancamentoPage).toContain("Mais de 12x");
+    expect(lancamentoPage).toContain("parcelaTemRecebimento");
+    expect(lancamentoPage).toContain("rotuloParcelamentoReceita");
+    expect(lancamentoPage).toContain('SelectItem value="avista">À vista');
+    expect(lancamentoPage).toContain('SelectItem value="1">1x');
+    expect(lancamentoPage).toContain('?"}editar=1');
+    expect(lista).toContain("contasAReceberParcelaPath");
+    expect(page).toContain("ROTULO_EDITAR_PARCELAS");
   });
 });
 

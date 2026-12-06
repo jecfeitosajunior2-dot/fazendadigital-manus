@@ -14,6 +14,8 @@ interface TablePaginationFooterProps {
   /** Rótulo do item no contador (ex.: "animais", "itens") */
   itemLabel?: string;
   pageSizeOptions?: readonly number[];
+  /** Esconde anterior, número e próxima quando tudo cabe numa página. */
+  hideNavOnSinglePage?: boolean;
 }
 
 export default function TablePaginationFooter({
@@ -24,6 +26,7 @@ export default function TablePaginationFooter({
   onPageSizeChange,
   itemLabel = "itens",
   pageSizeOptions = TABLE_PAGE_SIZE_OPTIONS,
+  hideNavOnSinglePage = false,
 }: TablePaginationFooterProps) {
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const start = totalItems === 0 ? 0 : (page - 1) * pageSize + 1;
@@ -161,6 +164,7 @@ export default function TablePaginationFooter({
         <span className="whitespace-nowrap">
           Mostrando {start}-{end} de {totalItems} {itemLabel}
         </span>
+        {!hideNavOnSinglePage || totalPages > 1 ? (
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -182,6 +186,7 @@ export default function TablePaginationFooter({
             <span className="material-icons text-[16px]">chevron_right</span>
           </button>
         </div>
+        ) : null}
       </div>
     </div>
   );

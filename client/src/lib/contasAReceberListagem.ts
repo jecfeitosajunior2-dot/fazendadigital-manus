@@ -22,6 +22,7 @@ import {
   ordenarLinhasContasAPagar,
   periodoMesAtualContasAPagar,
   rotuloSituacaoLinha,
+  tituloEstaCancelado,
   type FiltrosContasAPagar,
   type LinhaContasAPagar,
   type PeriodoContasAPagar,
@@ -229,6 +230,43 @@ export function clienteDaLinha(linha: LinhaContasAReceber): string {
   return linha.fornecedor;
 }
 
+/** A parcela da linha ainda tem saldo e o título não está cancelado. */
+export function linhaPodeInformarRecebimento(
+  linha: Pick<LinhaContasAReceber, "estado" | "parcelaId" | "quitada" | "saldoAberto">,
+): boolean {
+  if (tituloEstaCancelado(linha)) return false;
+  if (linha.parcelaId == null) return false;
+  if (linha.quitada === true) return false;
+  if (linha.saldoAberto != null && !(linha.saldoAberto > 0)) return false;
+  return true;
+}
+
+/** Categorias do lançamento, na ordem gravada, sem repetir a mesma. */
+export function idsCategoriaDaApropriacao(
+  apropriacoes: ReadonlyArray<{ categoriaId?: number | null }>,
+): number[] {
+  const ids: number[] = [];
+  for (const item of apropriacoes) {
+    const id = item.categoriaId;
+    if (typeof id !== "number" || !Number.isInteger(id) || id <= 0 || ids.includes(id)) continue;
+    ids.push(id);
+  }
+  return ids;
+}
+
+/** Segunda linha do resumo: categorias e o cliente. Sem categoria, fica só o cliente. */
+export function textoResumoSecundarioReceber(categorias: readonly string[], cliente: string): string {
+  const nomes: string[] = [];
+  for (const categoria of categorias) {
+    const nome = categoria.trim();
+    if (nome && !nomes.includes(nome)) nomes.push(nome);
+  }
+  const pessoa = cliente.trim();
+  if (nomes.length === 0) return pessoa;
+  if (!pessoa) return nomes.join(", ");
+  return `${nomes.join(", ")} · ${pessoa}`;
+}
+
 const SITUACOES_FILTRO = new Set<string>([
   FILTRO_ATIVOS,
   FILTRO_CANCELADO,
@@ -291,13 +329,46 @@ export function contasAReceberDetalhePath(id: number, filtros?: FiltrosContasARe
   return qs ? `${base}?${qs}` : base;
 }
 
+/** Volta da edição aberta pela ficha, sem o marcador de origem. */
+export function contasAReceberFichaPath(tituloId: number, search = ""): string {
+  const origem = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  origem.delete("editar");
+  origem.delete("receber");
+  origem.delete("parcela");
+  origem.delete("origem");
+  const qs = origem.toString();
+  const base = `${FINANCEIRO_CONTAS_A_RECEBER_PATH}/${tituloId}`;
+  return qs ? `${base}?${qs}` : base;
+}
+
+export function contasAReceberLancamentoPath(tituloId: number, parcelaId: number, search = ""): string {
+  const base = `${FINANCEIRO_CONTAS_A_RECEBER_PATH}/${tituloId}/lancamento`;
+  const origem = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  origem.delete("editar");
+  origem.delete("receber");
+  origem.set("parcela", String(parcelaId));
+  const qs = origem.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
+export function contasAReceberParcelaPath(tituloId: number, parcelaId: number, search = ""): string {
+  const base = `${FINANCEIRO_CONTAS_A_RECEBER_PATH}/${tituloId}/parcela/${parcelaId}`;
+  const origem = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  origem.delete("editar");
+  origem.delete("receber");
+  const qs = origem.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
 export function contasAReceberVoltarPath(search: string, hojeISO: string): string {
   const bruto = search.startsWith("?") ? search.slice(1) : search;
   const origem = new URLSearchParams(bruto);
   const venc = origem.get("venc")?.trim() ?? "";
   const de = origem.get("de")?.trim() ?? "";
   const ate = origem.get("ate")?.trim() ?? "";
-  const base = contasAReceberListagemPath(filtrosContasAReceberDaQuery(bruto, hojeISO));
+  const filtros = filtrosContasAReceberDaQuery(bruto, hojeISO);
+  if (!venc && !de && !ate && !origem.get("mes")?.trim()) filtros.periodo = { tipo: "todas" };
+  const base = contasAReceberListagemPath(filtros);
   if (!venc && !de && !ate) return base;
   const params = new URLSearchParams(base.split("?")[1] ?? "");
   params.delete("mes");
@@ -309,6 +380,18 @@ export function contasAReceberVoltarPath(search: string, hojeISO: string): strin
 
 export function listagemAReceberNaoUsaRotaAPagar(): boolean {
   return FINANCEIRO_CONTAS_A_RECEBER_PATH !== FINANCEIRO_CONTAS_A_PAGAR_PATH;
+}
+
+export function paginaDaListaReceber<T>(linhas: readonly T[], pagina: number, tamanho: number): {
+  itens: T[];
+  pagina: number;
+  paginas: number;
+} {
+  const tamanhoOk = Math.max(1, Math.trunc(tamanho) || 1);
+  const paginas = Math.max(1, Math.ceil(linhas.length / tamanhoOk));
+  const atual = Math.min(Math.max(1, Math.trunc(pagina) || 1), paginas);
+  const inicio = (atual - 1) * tamanhoOk;
+  return { itens: linhas.slice(inicio, inicio + tamanhoOk), pagina: atual, paginas };
 }
 
 export function montarListagemAReceber(
@@ -323,4 +406,24 @@ export function montarListagemAReceber(
   return ordenarLinhasContasAPagar(
     filtrarLinhasContasAPagar(linhasDaListagemAReceber(doUsuario), filtros, hojeISO),
   );
+}
+
+export type AnexoVisivelNaLinha = {
+  id: number;
+  nomeOriginal: string;
+  storagePath: string;
+  tipo: string | null;
+  parcelaId: number | null;
+};
+
+/** Uma parcela usa os anexos do lançamento. Duas ou mais usam os arquivos daquela parcela. */
+export function anexosVisiveisNaLinha(input: {
+  totalParcelas: number;
+  parcelaId: number | null;
+  anexosLancamento: readonly AnexoVisivelNaLinha[];
+  anexosDasParcelas: readonly AnexoVisivelNaLinha[];
+}): AnexoVisivelNaLinha[] {
+  if (input.totalParcelas <= 1) return [...input.anexosLancamento];
+  if (input.parcelaId == null) return [];
+  return input.anexosDasParcelas.filter(anexo => anexo.parcelaId === input.parcelaId);
 }

@@ -15,6 +15,7 @@ import {
   guardarAnexoReceita,
   lembrarComplementoReceita,
   lerComplementoReceita,
+  substituirComplementoReceita,
 } from "./receitaComplementoDb";
 import {
   erroFinanceiro,
@@ -213,6 +214,14 @@ export const financeiroV2Router = router({
         storagePath: z.string().max(255),
         tipo: z.string().max(40).optional(),
       })).max(5).optional(),
+      anexosParcelas: z.array(z.object({
+        numero: z.number().int().positive(),
+        anexos: z.array(z.object({
+          nome: z.string().max(180),
+          storagePath: z.string().max(255),
+          tipo: z.string().max(40).optional(),
+        })).max(5),
+      })).max(60).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       if (input.tipo === "receber" && !input.fazendaOrigemId) {
@@ -220,7 +229,7 @@ export const financeiroV2Router = router({
       }
       const origem = origemTituloManualIdempotente(input.tipo, input.idempotencyKey);
       if (!origem.ok) throw new TRPCError({ code: "BAD_REQUEST", message: origem.message });
-      const { idempotencyKey: _chave, formaPagamento, contaRecebimentoId, anexos, ...dados } = input;
+      const { idempotencyKey: _chave, formaPagamento, contaRecebimentoId, anexos, anexosParcelas, ...dados } = input;
       const acesso = await donoDaOperacao(ctx, PERMISSAO_CRIAR_FINANCEIRO);
       const criado = await gravarFinanceiro(() => financeiroNucleoService.criarTitulo(acesso.titularUserId, {
         ...dados,
@@ -231,11 +240,19 @@ export const financeiroV2Router = router({
       const pedidoForma = formaReceitaValida(formaPagamento);
       const pedidoConta = contaRecebimentoId ?? null;
       const pedidoAnexos = anexos?.length ?? 0;
-      if (!pedidoForma && !pedidoConta && pedidoAnexos === 0) {
+      const pedidoParcelas = anexosParcelas?.reduce((soma, item) => soma + item.anexos.length, 0) ?? 0;
+      if (!pedidoForma && !pedidoConta && pedidoAnexos === 0 && pedidoParcelas === 0) {
         return { ...criado, formaSalva: true, contaSalva: true, anexosSalvos: 0 };
       }
       try {
-        const complemento = await lembrarComplementoReceita(acesso.titularUserId, criado.id, formaPagamento, pedidoConta, anexos);
+        const complemento = await lembrarComplementoReceita(
+          acesso.titularUserId,
+          criado.id,
+          formaPagamento,
+          pedidoConta,
+          anexos,
+          anexosParcelas,
+        );
         return { ...criado, ...complemento };
       } catch {
         return { ...criado, formaSalva: false, contaSalva: false, anexosSalvos: 0 };
@@ -260,14 +277,31 @@ export const financeiroV2Router = router({
     }),
 
   titulosComplementoReceita: protectedProcedure
-    .input(z.object({ tituloId: z.number().int().positive() }))
+    .input(z.object({
+      tituloId: z.number().int().positive(),
+      parcelaId: z.number().int().positive().optional(),
+    }))
     .query(async ({ ctx, input }) => {
       const acesso = await donoDaOperacao(ctx, PERMISSAO_VER_FINANCEIRO);
       try {
-        return await lerComplementoReceita(acesso.titularUserId, input.tituloId);
+        return await lerComplementoReceita(acesso.titularUserId, input.tituloId, input.parcelaId);
       } catch {
-        return { formaPagamento: null, contaRecebimentoId: null, anexos: [] };
+        return { formaPagamento: null, contaRecebimentoId: null, anexos: [], anexosParcela: [], anexosDasParcelas: [] };
       }
+    }),
+
+  titulosCancelar: protectedProcedure
+    .input(z.object({
+      tituloId: z.number().int().positive(),
+      motivo: z.string().max(180).optional(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const acesso = await donoDaOperacao(ctx, PERMISSAO_EDITAR_FINANCEIRO);
+      return gravarFinanceiro(() => financeiroNucleoService.cancelarTitulo(
+        acesso.titularUserId,
+        input.tituloId,
+        input.motivo?.trim() || "Excluído na lista",
+      ));
     }),
 
   titulosDefinirParcelas: protectedProcedure
@@ -283,6 +317,105 @@ export const financeiroV2Router = router({
         input.parcelas,
         sessaoFinanceiro(ctx, PERMISSAO_EDITAR_FINANCEIRO),
       ));
+    }),
+
+  titulosAtualizarParcelaReceita: protectedProcedure
+    .input(z.object({
+      tituloId: z.number().int().positive(),
+      parcelaId: z.number().int().positive(),
+      descricao: z.string().min(1).max(255),
+      observacoes: z.string().max(2000).optional().nullable(),
+      valorParcela: z.number().positive(),
+      vencimento: z.string().min(8).max(10),
+      categoriaId: z.number().int().positive().optional().nullable(),
+      centroCustoId: z.number().int().positive().optional().nullable(),
+      formaPagamento: z.string().max(40).optional().nullable(),
+      contaRecebimentoId: z.number().int().positive().optional().nullable(),
+      anexos: z.array(z.object({
+        nome: z.string().max(180),
+        storagePath: z.string().max(255),
+        tipo: z.string().max(40).optional(),
+      })).max(5).optional(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const acesso = await donoDaOperacao(ctx, PERMISSAO_EDITAR_FINANCEIRO);
+      const { formaPagamento, contaRecebimentoId, anexos, ...dados } = input;
+      const salvo = await gravarFinanceiro(() => financeiroNucleoService.atualizarParcelaReceita(
+        acesso.titularUserId,
+        dados,
+        sessaoFinanceiro(ctx, PERMISSAO_EDITAR_FINANCEIRO),
+      ));
+      try {
+        const complemento = await substituirComplementoReceita(
+          acesso.titularUserId,
+          input.tituloId,
+          formaPagamento,
+          contaRecebimentoId,
+          anexos,
+          input.parcelaId,
+        );
+        return { ...salvo, ...complemento };
+      } catch {
+        return { ...salvo, formaSalva: false, contaSalva: false, anexosSalvos: 0 };
+      }
+    }),
+
+  titulosExcluirParcelaReceita: protectedProcedure
+    .input(z.object({
+      tituloId: z.number().int().positive(),
+      parcelaId: z.number().int().positive(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const acesso = await donoDaOperacao(ctx, PERMISSAO_EDITAR_FINANCEIRO);
+      return gravarFinanceiro(() => financeiroNucleoService.excluirParcelaReceita(
+        acesso.titularUserId,
+        input,
+        sessaoFinanceiro(ctx, PERMISSAO_EDITAR_FINANCEIRO),
+      ));
+    }),
+
+  titulosAtualizarLancamentoReceita: protectedProcedure
+    .input(z.object({
+      tituloId: z.number().int().positive(),
+      descricao: z.string().min(1).max(255),
+      pessoaId: z.number().int().positive(),
+      dataCompetencia: z.string().min(8).max(10),
+      valorOriginal: z.number().positive(),
+      quantidadeParcelas: z.number().int().min(1).max(60),
+      fazendaOrigemId: z.number().int().positive(),
+      itens: z.array(z.object({
+        valor: z.number().positive(),
+        categoriaId: z.number().int().positive(),
+        centroCustoId: z.number().int().positive().optional().nullable(),
+      })).min(1),
+      anexos: z.array(z.object({
+        nome: z.string().max(180),
+        storagePath: z.string().max(255),
+        tipo: z.string().max(40).optional(),
+      })).max(5).optional(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const acesso = await donoDaOperacao(ctx, PERMISSAO_EDITAR_FINANCEIRO);
+      const { anexos, ...dados } = input;
+      const salvo = await gravarFinanceiro(() => financeiroNucleoService.atualizarLancamentoReceita(
+        acesso.titularUserId,
+        dados,
+        sessaoFinanceiro(ctx, PERMISSAO_EDITAR_FINANCEIRO),
+      ));
+      if (anexos === undefined) return { ...salvo, anexosSalvos: 0 };
+      try {
+        const atual = await lerComplementoReceita(acesso.titularUserId, input.tituloId);
+        const complemento = await substituirComplementoReceita(
+          acesso.titularUserId,
+          input.tituloId,
+          atual.formaPagamento,
+          atual.contaRecebimentoId,
+          anexos,
+        );
+        return { ...salvo, anexosSalvos: complemento.anexosSalvos };
+      } catch {
+        return { ...salvo, anexosSalvos: -1 };
+      }
     }),
 
   titulosApropriar: protectedProcedure

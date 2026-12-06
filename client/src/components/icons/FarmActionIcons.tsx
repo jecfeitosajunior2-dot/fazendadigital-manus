@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { Ban, CircleCheck, Eye, Plus, SquarePen, Trash2, Undo2 } from "lucide-react";
+import { Ban, Banknote, CircleCheck, Copy, Eye, Plus, SquarePen, Trash2, Undo2 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
 export const FD_EDIT_ACTION_COLOR = "#586168";
@@ -45,6 +45,32 @@ export function AddActionIcon({ size = 17, className = "", style }: IconProps) {
 export function EditActionIcon({ size = 17, className = "", style }: IconProps) {
   return (
     <SquarePen
+      size={size}
+      strokeWidth={ICON_STROKE}
+      className={cn("shrink-0", className)}
+      style={{ color: FD_EDIT_ACTION_COLOR, ...style }}
+      aria-hidden
+    />
+  );
+}
+
+/** Clonar — duas folhas (Lucide Copy), no mesmo traço de Editar. */
+export function CloneActionIcon({ size = 17, className = "", style }: IconProps) {
+  return (
+    <Copy
+      size={size}
+      strokeWidth={ICON_STROKE}
+      className={cn("shrink-0", className)}
+      style={{ color: FD_EDIT_ACTION_COLOR, ...style }}
+      aria-hidden
+    />
+  );
+}
+
+/** Informar recebimento — nota (Lucide Banknote), no mesmo traço de Editar. */
+export function RecebimentoActionIcon({ size = 17, className = "", style }: IconProps) {
+  return (
+    <Banknote
       size={size}
       strokeWidth={ICON_STROKE}
       className={cn("shrink-0", className)}

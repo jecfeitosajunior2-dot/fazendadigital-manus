@@ -12,7 +12,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { formatDateBR, formatDateInputLocal } from "@/lib/date-utils";
 import { cn, formatCurrencyBrl } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
-import { nomeFormaReceita, nomeTipoAnexoReceita } from "@shared/receitaComplemento";
+import { nomeTipoAnexoReceita } from "@shared/receitaComplemento";
 import { MSG_FIN_PARCELAS_SOMA } from "@shared/financeiroNucleo";
 import { fromCentavos, toCentavos } from "@shared/financeiroMoeda";
 import {
@@ -24,13 +24,14 @@ import {
   tituloEstaCancelado,
   type TituloV2DetalheOficial,
 } from "@/lib/contasAReceberListagem";
-import { type ParcelaV2Oficial } from "@/lib/contasAPagarListagem";
 import {
-  FINANCEIRO_CONTAS_V2_PATH,
-  MSG_SEM_CONTA_V2_ATIVA,
-  deveOrientarCadastroContaV2,
-  type ContaFinanceiraV2Oficial,
-} from "@/lib/contasFinanceirasV2";
+  nomeCategoriaReceita,
+  rotuloParcelamentoReceita,
+  type CategoriaReceitaOpcao,
+  type CentroReceitaOpcao,
+} from "@/lib/contasAReceberReceita";
+import { type ParcelaV2Oficial } from "@/lib/contasAPagarListagem";
+import { type ContaFinanceiraV2Oficial } from "@/lib/contasFinanceirasV2";
 import {
   MSG_ACESSO_NEGADO,
   MSG_HISTORICO_RECEBIMENTOS_CARREGANDO,
@@ -49,11 +50,9 @@ import {
   resumoOficialContasAReceber,
   rotuloOrigemTitulo,
   rotuloCondicaoPagamento,
-  rotuloEstadoTitulo,
   rotuloParcelasHistorico,
   rotuloSituacaoParcelaReceber,
   type EventoHistoricoPagamentoOficial,
-  type EventoHistoricoRecebimentoExibicao,
 } from "@/lib/contasAReceberDetalhe";
 import {
   MSG_CONFIRMAR_PARCELAS,
@@ -62,6 +61,8 @@ import {
   ROTULO_DEFINIR_PARCELAS,
   ROTULO_EDITAR_PARCELAS,
   acaoCondicaoRecebimentoTitulo,
+  editarPedidoNaQuery,
+  mensagemBloqueioCondicaoRecebimento,
   aplicarModalidadeCondicao,
   aplicarQuantidadeParcelas,
   diferencaParcelasRascunho,
@@ -85,10 +86,12 @@ import {
   gravarRecebimentoPendente,
   historicoSugereRecebimentoDaPendencia,
   lerRecebimentoPendente,
+  mensagemBloqueioRecebimento,
   mensagemErroRecebimento,
   mensagemSituacaoPendenciaRecebimento,
   montarIntencaoRecebimento,
   novaChaveIdempotenciaRecebimento,
+  parcelaPedidaNaQuery,
   pendenciaFoiRecuperada,
   podeRegistrarRecebimentoParcela,
   rascunhoDeIntencaoRecebimento,
@@ -141,46 +144,63 @@ function formatarValorOficial(valor: string | number | null | undefined): string
   return formatCurrencyBrl(String(Math.round(n * 100)));
 }
 
-function classeSituacao(texto: string): string {
-  if (
-    texto === "Cancelado"
-    || texto === "Recebimento estornado"
-    || texto === "Estorno de recebimento"
-  ) {
-    return "bg-gray-100 text-gray-500";
-  }
-  if (texto === "Liquidado" || texto === "Recebida" || texto === "Recebimento") {
-    return "bg-emerald-50 text-emerald-700";
-  }
-  if (texto === "Vencido" || texto === "Vencida") return "bg-red-50 text-red-700";
-  if (texto === "Parcial") return "bg-amber-50 text-amber-800";
-  return "bg-sky-50 text-sky-800";
+type AbaFichaReceber = "dados" | "parcelas" | "recebimentos";
+
+const fonteFicha = "'Inter', sans-serif";
+
+function abaDaFichaReceber(search: string): AbaFichaReceber {
+  const aba = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("aba");
+  if (aba === "parcelas" || aba === "recebimentos") return aba;
+  return "dados";
 }
 
-function Info({ label, value }: { label: string; value: ReactNode }) {
+function corSituacaoFicha(texto: string): string {
+  if (texto === "Cancelado") return "#6B7280";
+  if (texto === "Recebida" || texto === "Liquidado") return "#16A34A";
+  if (texto === "Vencido" || texto === "Vencida") return "#DC2626";
+  if (texto === "Parcial") return "#D97706";
+  return "#0369A1";
+}
+
+function CampoFicha({ rotulo, children }: { rotulo: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <div className="text-[10px] uppercase tracking-wide text-gray-500">{label}</div>
-      <div className="text-[13px] text-gray-800 mt-0.5 break-words">{value == null || value === "" ? "—" : value}</div>
+      <p className="text-[12px] text-gray-500">{rotulo}</p>
+      <div className="mt-1 break-words text-[14px] text-gray-900">{children}</div>
     </div>
   );
 }
 
-function ResumoCard({ label, value, destaque }: { label: string; value: string; destaque?: boolean }) {
+function AbaFicha({
+  id,
+  atual,
+  onClick,
+  children,
+}: {
+  id: AbaFichaReceber;
+  atual: AbaFichaReceber;
+  onClick: (aba: AbaFichaReceber) => void;
+  children: string;
+}) {
+  const ativa = atual === id;
   return (
-    <div className="rounded-lg border border-gray-200 bg-white p-4">
-      <p className="text-[11px] text-gray-500 mb-1">{label}</p>
-      <p className={cn("text-[16px] font-semibold tabular-nums", destaque ? "text-gray-900" : "text-gray-800")}>
-        {value}
-      </p>
-    </div>
+    <button
+      type="button"
+      role="tab"
+      aria-selected={ativa}
+      onClick={() => onClick(id)}
+      className={`min-h-[44px] border-b-2 px-3 text-[14px] ${ativa ? "border-[#0E7490] text-[#0E7490] font-semibold" : "border-transparent text-gray-600 hover:text-gray-800"}`}
+      style={{ fontFamily: fonteFicha }}
+    >
+      {children}
+    </button>
   );
 }
 
 export default function ContasAReceberDetalhePage() {
   const params = useParams<{ id: string }>();
   const search = useSearch();
-  const [, setLocation] = useLocation();
+  const [pathname, setLocation] = useLocation();
   const { user } = useAuth();
   const tituloId = idTituloContasAReceber(params.id);
   const complementoQuery = trpc.financeiroV2.titulosComplementoReceita.useQuery(
@@ -188,10 +208,8 @@ export default function ContasAReceberDetalhePage() {
     { enabled: tituloId != null },
   );
   const complemento = complementoQuery.data;
-  const contasQuery = trpc.financeiroV2.contasList.useQuery(undefined, {
-    enabled: complemento?.contaRecebimentoId != null,
-  });
-  const nomeContaRecebimento = (contasQuery.data ?? []).find(conta => conta.id === complemento?.contaRecebimentoId)?.nome;
+  const categoriasQuery = trpc.financeiroV2.categoriasList.useQuery();
+  const centrosQuery = trpc.financeiroV2.centrosList.useQuery();
   const hojeISO = formatDateInputLocal();
   const voltarPara = contasAReceberVoltarPath(search, hojeISO);
   const voltar = () => setLocation(voltarPara);
@@ -223,6 +241,8 @@ export default function ContasAReceberDetalhePage() {
   const enviandoEstornoRef = useRef(false);
   const pendenciaEstornoRestauradaRef = useRef<string | null>(null);
   const chaveEstornoSessaoRef = useRef<string | null>(null);
+  const pedidoRecebimentoRef = useRef<number | null>(null);
+  const pedidoEditarRef = useRef(false);
 
   const consulta = trpc.financeiroV2.titulosGet.useQuery(
     { id: tituloId ?? 0 },
@@ -279,6 +299,68 @@ export default function ContasAReceberDetalhePage() {
     }
     if (parcela) setParcelaRecebimento(parcela);
   }, [consulta.data, tituloId, user?.id, utils]);
+
+  useEffect(() => {
+    const tituloAtual = consulta.data as TituloV2DetalheOficial | undefined;
+    if (!tituloAtual || !contasV2.isSuccess) return;
+    const pedido = parcelaPedidaNaQuery(search);
+    if (pedido == null || pedidoRecebimentoRef.current === pedido) return;
+    pedidoRecebimentoRef.current = pedido;
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    params.delete("receber");
+    const qs = params.toString();
+    setLocation(qs ? `${pathname}?${qs}` : pathname, { replace: true });
+    const parcela = tituloAtual.parcelas.find(item => item.id === pedido);
+    if (!parcela) return;
+    if (typeof user?.id === "number" && lerRecebimentoPendente({ userId: user.id, tituloId: tituloAtual.id })) return;
+    const ativas = contasAtivasParaRecebimento(
+      (contasV2.data ?? []) as ContaFinanceiraV2Oficial[],
+      user?.id,
+    );
+    const pode = podeRegistrarRecebimentoParcela({
+      titulo: tituloAtual,
+      parcela,
+      contasAtivas: ativas,
+      userId: user?.id,
+      ocupado: false,
+    });
+    if (!pode.ok) {
+      toast.error(mensagemBloqueioRecebimento(pode.motivo));
+      return;
+    }
+    setParcelaRecebimento(parcela);
+    setRascunhoRecebimento(rascunhoInicialRecebimento({
+      parcela,
+      dataLiquidacao: formatDateInputLocal(),
+      contaId: ativas.length === 1 ? ativas[0]!.id : null,
+    }));
+    const chaveNova = novaChaveIdempotenciaRecebimento();
+    chaveIniciadaNestaSessaoRef.current = chaveNova;
+    setChaveRecebimento(chaveNova);
+    setIntencaoRecebimento(null);
+    setResultadoDesconhecido(false);
+    setErrosRecebimento({});
+    setRecebimentoAberto(true);
+  }, [consulta.data, contasV2.data, contasV2.isSuccess, pathname, search, setLocation, user?.id]);
+
+  useEffect(() => {
+    const tituloAtual = consulta.data as TituloV2DetalheOficial | undefined;
+    if (!tituloAtual || !editarPedidoNaQuery(search) || pedidoEditarRef.current) return;
+    pedidoEditarRef.current = true;
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    params.delete("editar");
+    const qs = params.toString();
+    setLocation(qs ? `${pathname}?${qs}` : pathname, { replace: true });
+    const acao = acaoCondicaoRecebimentoTitulo(tituloAtual, user?.id);
+    if (acao.tipo === "nenhuma") {
+      toast.error(mensagemBloqueioCondicaoRecebimento(acao.motivo));
+      return;
+    }
+    setModoEdicao(acao.tipo === "editar");
+    setRascunho(rascunhoInicialDaCondicao(tituloAtual));
+    setErrosCondicao({});
+    setFormAberto(true);
+  }, [consulta.data, pathname, search, setLocation, user?.id]);
 
   useEffect(() => {
     if (typeof user?.id !== "number" || tituloId == null) return;
@@ -378,16 +460,10 @@ export default function ContasAReceberDetalhePage() {
       ? TEXTO_A_DEFINIR
       : formatarValorOficial(resumo.saldoAberto);
   const eventosHistorico = (historico.data?.eventos ?? []) as EventoHistoricoPagamentoOficial[];
-  const acaoCondicao = acaoCondicaoRecebimentoTitulo(titulo, user?.id);
   const contasAtivas = contasAtivasParaRecebimento(
     (contasV2.data ?? []) as ContaFinanceiraV2Oficial[],
     user?.id,
   );
-  const orientarContaV2 = deveOrientarCadastroContaV2({
-    carregando: contasV2.isLoading,
-    erro: Boolean(contasV2.error),
-    contas: contasV2.data as ContaFinanceiraV2Oficial[] | undefined,
-  });
   const ocupadoRecebimento = bloqueioRecebimento
     || enviandoRecebimentoRef.current
     || receberParcela.isPending
@@ -433,14 +509,6 @@ export default function ContasAReceberDetalhePage() {
       historicoComErro: Boolean(historico.error),
     })
     : null;
-
-  const abrirCondicao = () => {
-    if (acaoCondicao.tipo === "nenhuma" || ocupadoRecebimento || recebimentoAberto || pendenteTitulo || pendenteEstorno) return;
-    setModoEdicao(acaoCondicao.tipo === "editar");
-    setRascunho(rascunhoInicialDaCondicao(titulo));
-    setErrosCondicao({});
-    setFormAberto(true);
-  };
 
   const abrirRecebimento = (parcela: ParcelaV2Oficial) => {
     if (pendenteEstorno || estornoAberto) {
@@ -768,31 +836,48 @@ export default function ContasAReceberDetalhePage() {
     definirParcelas.mutate(validado.payload);
   };
 
+  const abaFicha = abaDaFichaReceber(search);
+  const nomeFazenda = nomeFazendaDaLinha(titulo.fazendaOrigemId, fazendas);
+  const condicao = parcelas.length === 0
+    ? rotuloCondicaoPagamento(titulo)
+    : rotuloParcelamentoReceita({
+      quantidade: parcelas.length,
+      dataCompetencia: titulo.dataCompetencia,
+      vencimento: parcelas[0]?.vencimento,
+    });
+  const apropriacoesFicha = (titulo as TituloV2DetalheOficial & {
+    apropriacoes?: Array<{ categoriaId?: number | null; centroCustoId?: number | null }>;
+  }).apropriacoes ?? [];
+  const categoriasFicha = (categoriasQuery.data ?? []) as CategoriaReceitaOpcao[];
+  const centrosFicha = (centrosQuery.data ?? []) as CentroReceitaOpcao[];
+  const idsCategoria = [...new Set(apropriacoesFicha.map(linha => linha.categoriaId).filter((id): id is number => typeof id === "number"))];
+  const textoCategoria = idsCategoria.length === 0
+    ? "—"
+    : idsCategoria.length === 1
+      ? (() => {
+          const categoria = categoriasFicha.find(item => item.id === idsCategoria[0]);
+          return categoria ? nomeCategoriaReceita(categoria, categoriasFicha) : "1 categoria";
+        })()
+      : `${idsCategoria.length} categorias`;
+  const idsCentro = [...new Set(apropriacoesFicha.map(linha => linha.centroCustoId).filter((id): id is number => typeof id === "number"))];
+  const textoCentro = idsCentro.length === 0
+    ? "—"
+    : idsCentro.length === 1
+      ? centrosFicha.find(centro => centro.id === idsCentro[0])?.nome || "1 centro de custo"
+      : `${idsCentro.length} centros de custo`;
+  const qtdRecebimentos = historico.isLoading ? "…" : String(eventosHistorico.length);
+  const irAba = (proxima: AbaFichaReceber) => {
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    if (proxima === "dados") params.delete("aba");
+    else params.set("aba", proxima);
+    const qs = params.toString();
+    setLocation(qs ? `${pathname}?${qs}` : pathname);
+  };
   return (
     <AppLayout>
       <BotaoVoltar onClick={voltar} />
-      <div className="bg-white rounded border border-gray-200 shadow-sm max-w-5xl">
-        <div className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[11px] text-gray-500">Contas a Receber / Detalhes</p>
-            <h1
-              className="text-[20px] font-semibold text-gray-900 mt-0.5"
-              style={{ fontFamily: "Fraunces, serif" }}
-            >
-              {identificacaoTitulo(titulo)}
-            </h1>
-            <p className="text-[12px] text-gray-500 mt-0.5">
-              {titulo.contraparteNomeSnapshot || "Cliente não informado"}
-              {titulo.origemItemChave ? ` · ${titulo.origemItemChave}` : ""}
-            </p>
-          </div>
-          <span className={cn("inline-flex px-2.5 py-1 rounded-full text-[11px] font-semibold", classeSituacao(situacao))}>
-            {situacao}
-          </span>
-        </div>
-
-        {pendenciaRecuperada ? (
-          <div className="px-4 py-3 border-b border-amber-100 bg-amber-50/70 text-[13px] text-amber-900">
+      {pendenciaRecuperada ? (
+          <div className="mb-4 rounded border border-amber-100 bg-amber-50/70 px-4 py-3 text-[13px] text-amber-900">
             <p>{MSG_RECEBIMENTO_PENDENTE_RECUPERADA}</p>
             {situacaoPendencia ? (
               <p className="mt-1 text-[12px]">{mensagemSituacaoPendenciaRecebimento(situacaoPendencia)}</p>
@@ -801,7 +886,7 @@ export default function ContasAReceberDetalhePage() {
         ) : null}
 
         {pendenciaEstornoRecuperada ? (
-          <div className="px-4 py-3 border-b border-amber-100 bg-amber-50/70 text-[13px] text-amber-900">
+          <div className="mb-4 rounded border border-amber-100 bg-amber-50/70 px-4 py-3 text-[13px] text-amber-900">
             <p>{MSG_ESTORNO_RECEBIMENTO_PENDENTE_RECUPERADA}</p>
             {situacaoPendenciaEstorno ? (
               <p className="mt-1 text-[12px]">{mensagemSituacaoPendenciaEstornoRecebimento(situacaoPendenciaEstorno)}</p>
@@ -809,104 +894,117 @@ export default function ContasAReceberDetalhePage() {
           </div>
         ) : null}
 
-        {orientarContaV2 ? (
-          <div className="px-4 py-3 border-b border-amber-100 bg-amber-50/70 text-[13px] text-amber-900">
-            <p>{MSG_SEM_CONTA_V2_ATIVA}</p>
-            <button
-              type="button"
-              onClick={() => setLocation(FINANCEIRO_CONTAS_V2_PATH)}
-              className="mt-1 text-[12px] font-semibold underline underline-offset-2"
-              style={{ color: FD_PRIMARY }}
-            >
-              Cadastrar conta do caixa
-            </button>
+      <div className="bg-white border border-gray-200 rounded shadow-sm mb-4">
+        <div className="px-5 py-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-gray-900" style={{ fontFamily: fonteFicha, fontSize: "24px", fontWeight: 600, color: "#172033" }}>
+              {identificacaoTitulo(titulo)}
+            </h1>
+            <p className="mt-2 text-gray-600" style={{ fontFamily: fonteFicha, fontSize: "14px" }}>
+              {titulo.contraparteNomeSnapshot || "Cliente não informado"}
+              {nomeFazenda !== "—" ? (
+                <>
+                  <span className="mx-2 text-gray-300">·</span>
+                  {nomeFazenda}
+                </>
+              ) : null}
+              <span className="mx-2 text-gray-300">·</span>
+              <span style={{ color: corSituacaoFicha(situacao) }}>{situacao}</span>
+            </p>
           </div>
-        ) : null}
+        </div>
+        <div className="px-5 flex flex-wrap gap-2 border-t border-gray-100" role="tablist">
+          <AbaFicha atual={abaFicha} id="dados" onClick={irAba}>Dados do lançamento</AbaFicha>
+          <AbaFicha atual={abaFicha} id="parcelas" onClick={irAba}>{`Parcelas (${parcelas.length})`}</AbaFicha>
+          <AbaFicha atual={abaFicha} id="recebimentos" onClick={irAba}>{`Recebimentos (${qtdRecebimentos})`}</AbaFicha>
+        </div>
+      </div>
 
-        <section className="px-4 py-4 border-b border-gray-50">
-          <h2 className="text-[13px] font-semibold text-[#4ECDC4] mb-3">Informações do título</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Info label="Cliente" value={titulo.contraparteNomeSnapshot || "—"} />
-            <Info label="Descrição" value={titulo.descricao.trim() || "—"} />
-            <Info label="Fazenda" value={nomeFazendaDaLinha(titulo.fazendaOrigemId, fazendas)} />
-            <Info label="Origem" value={rotuloOrigemTitulo(titulo.origemTipo)} />
+      {abaFicha === "dados" ? (
+        <section className="space-y-5">
+          <div className="bg-white border border-gray-200 rounded shadow-sm px-5 py-5">
+            <h2 className="mb-4 text-[#4ECDC4]" style={{ fontFamily: fonteFicha, fontSize: "16px", fontWeight: 600 }}>
+              Informações do lançamento
+            </h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <CampoFicha rotulo="Cliente">{titulo.contraparteNomeSnapshot || "—"}</CampoFicha>
+              <CampoFicha rotulo="Fazenda">{nomeFazenda}</CampoFicha>
+              <CampoFicha rotulo="Data de emissão">{formatDateBR(titulo.dataCompetencia)}</CampoFicha>
+              <CampoFicha rotulo="Descrição">{titulo.descricao.trim() || "—"}</CampoFicha>
+              <CampoFicha rotulo="Categoria">{textoCategoria}</CampoFicha>
+              <CampoFicha rotulo="Centro de custo">{textoCentro}</CampoFicha>
+            </div>
             {referenciaVenda ? (
-              <Info
-                label="Referência"
-                value={
-                  linkOrigem ? (
+              <div className="mt-4 grid grid-cols-1 gap-4 border-t border-gray-100 pt-4 sm:grid-cols-2 lg:grid-cols-3">
+                <CampoFicha rotulo="Origem">{rotuloOrigemTitulo(titulo.origemTipo)}</CampoFicha>
+                <CampoFicha rotulo="Referência">
+                  {linkOrigem ? (
                     <a
                       href={linkOrigem.href}
                       onClick={evento => {
                         evento.preventDefault();
                         setLocation(linkOrigem.href);
                       }}
-                      className="font-semibold"
-                      style={{ color: FD_PRIMARY }}
+                      className="font-semibold text-[#0E7490] hover:underline"
                     >
                       {linkOrigem.label}
                     </a>
-                  ) : referenciaVenda
-                }
-              />
-            ) : null}
-            <Info label="Valor original" value={formatarValorOficial(titulo.valorOriginal)} />
-            <Info label="Data de emissão" value={formatDateBR(titulo.dataCompetencia)} />
-            <Info label="Condição" value={rotuloCondicaoPagamento(titulo)} />
-            <Info label="Estado do título" value={rotuloEstadoTitulo(titulo.estado)} />
-            {complemento?.formaPagamento ? (
-              <Info label="Forma de pagamento" value={nomeFormaReceita(complemento.formaPagamento)} />
-            ) : null}
-            {nomeContaRecebimento ? (
-              <Info label="Conta de recebimento" value={nomeContaRecebimento} />
+                  ) : referenciaVenda}
+                </CampoFicha>
+              </div>
             ) : null}
           </div>
-          {complemento && complemento.anexos.length > 0 ? (
-            <div className="mt-4">
-              <span className="mb-1.5 block text-[13px] font-medium text-gray-700">Anexos</span>
-              <ul className="space-y-1">
-                {complemento.anexos.map(anexo => (
-                  <li key={anexo.id}>
-                    <a
-                      href={anexo.storagePath}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-[13px] font-semibold"
-                      style={{ color: FD_PRIMARY }}
-                    >
-                      {anexo.nomeOriginal}{nomeTipoAnexoReceita(anexo.tipo) ? ` · ${nomeTipoAnexoReceita(anexo.tipo)}` : ""}
-                    </a>
-                  </li>
-                ))}
-              </ul>
+          <div className="bg-white border border-gray-200 rounded shadow-sm px-5 py-5">
+            <h2 className="mb-4 text-[#4ECDC4]" style={{ fontFamily: fonteFicha, fontSize: "16px", fontWeight: 600 }}>
+              Condição de pagamento
+            </h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <CampoFicha rotulo="Parcelamento">{condicao}</CampoFicha>
+              <CampoFicha rotulo="Valor total">{formatarValorOficial(titulo.valorOriginal)}</CampoFicha>
+              <CampoFicha rotulo="Situação">
+                <span style={{ color: corSituacaoFicha(resumo.situacaoExibida) }}>{resumo.situacaoExibida}</span>
+              </CampoFicha>
+              <CampoFicha rotulo="Valor recebido">{textoRecebido}</CampoFicha>
+              <CampoFicha rotulo="Saldo a receber">{textoSaldo}</CampoFicha>
             </div>
-          ) : null}
-        </section>
-
-        <section className="px-4 py-4 border-b border-gray-50">
-          <h2 className="text-[13px] font-semibold text-[#4ECDC4] mb-3">Resumo financeiro</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <ResumoCard label="Valor original" value={formatarValorOficial(resumo.valorOriginal)} />
-            <ResumoCard label="Valor recebido" value={textoRecebido} />
-            <ResumoCard label="Saldo a receber" value={textoSaldo} destaque />
-            <ResumoCard label="Situação financeira" value={resumo.situacaoExibida} />
+          </div>
+          <div className="bg-white border border-gray-200 rounded shadow-sm px-5 py-5 space-y-5">
+            <div>
+              <h2 className="mb-2 text-[#4ECDC4]" style={{ fontFamily: fonteFicha, fontSize: "16px", fontWeight: 600 }}>
+                Observações
+              </h2>
+              <p className="whitespace-pre-line text-[14px] text-gray-800">{titulo.observacoes?.trim() || "—"}</p>
+            </div>
+            <div>
+              <h2 className="mb-3 text-[#4ECDC4]" style={{ fontFamily: fonteFicha, fontSize: "16px", fontWeight: 600 }}>
+                Anexo
+              </h2>
+              {complemento && complemento.anexos.length > 0 ? (
+                <ul className="space-y-2">
+                  {complemento.anexos.map(anexo => (
+                    <li key={anexo.id}>
+                      <a
+                        href={anexo.storagePath}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[14px] font-semibold hover:underline"
+                        style={{ color: FD_PRIMARY }}
+                      >
+                        {anexo.nomeOriginal}{nomeTipoAnexoReceita(anexo.tipo) ? ` · ${nomeTipoAnexoReceita(anexo.tipo)}` : ""}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-[13px] text-gray-600">Nenhum anexo.</p>
+              )}
+            </div>
           </div>
         </section>
+      ) : null}
 
-        <section className="px-4 py-4 border-b border-gray-50">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-            <h2 className="text-[13px] font-semibold text-[#4ECDC4]">Parcelas</h2>
-            {acaoCondicao.tipo !== "nenhuma" && !pendenteTitulo && !recebimentoAberto && !pendenteEstorno && !estornoAberto ? (
-              <button
-                type="button"
-                onClick={abrirCondicao}
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-[12px] font-semibold text-white"
-                style={{ backgroundColor: FD_PRIMARY }}
-              >
-                {acaoCondicao.tipo === "editar" ? ROTULO_EDITAR_PARCELAS : ROTULO_DEFINIR_PARCELAS}
-              </button>
-            ) : null}
-          </div>
+      {abaFicha === "parcelas" ? (
+        <section className="bg-white border border-gray-200 rounded shadow-sm p-5">
           {parcelas.length === 0 ? (
             <p className="text-[13px] text-gray-600">{MSG_PARCELAS_AINDA_NAO_DEFINIDAS}</p>
           ) : (
@@ -914,50 +1012,44 @@ export default function ContasAReceberDetalhePage() {
               <div className="lg:hidden space-y-3">
                 {parcelas.map(parcela => {
                   const situacaoParcela = rotuloSituacaoParcelaReceber(parcela, titulo, hojeISO);
-                  const podeReceber = podeRegistrarRecebimentoParcela({
-                    titulo,
-                    parcela,
-                    contasAtivas,
-                    userId: user?.id,
-                    ocupado: ocupadoRecebimento || (recebimentoAberto && parcelaRecebimento?.id !== parcela.id),
-                    pendenteDestaParcela: pendenteTitulo?.parcelaId === parcela.id,
-                    pendenteOutraParcela: Boolean(pendenteTitulo && pendenteTitulo.parcelaId !== parcela.id),
-                  }).ok;
                   return (
                     <MobileCard
                       key={parcela.id}
                       title={`Parcela ${parcela.numero}`}
                       subtitle={formatDateBR(parcela.vencimento)}
                       badge={
-                        <span className={cn("inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold", classeSituacao(situacaoParcela))}>
+                        <span className="text-[12px] font-medium" style={{ color: corSituacaoFicha(situacaoParcela) }}>
                           {situacaoParcela}
                         </span>
                       }
                       fields={[
-                        { label: "Valor original", value: formatarValorOficial(parcela.valorOriginal), emphasis: true },
+                        { label: "Valor da parcela", value: formatarValorOficial(parcela.valorOriginal), emphasis: true },
                         { label: "Valor recebido", value: formatarValorOficial(parcela.principalLiquidado) },
-                        { label: "Saldo restante", value: formatarValorOficial(parcela.saldoPrincipal), emphasis: true },
+                        { label: "Saldo a receber", value: formatarValorOficial(parcela.saldoPrincipal), emphasis: true },
                       ]}
-                      actions={podeReceber ? [{
-                        icon: "payments",
-                        label: ROTULO_REGISTRAR_RECEBIMENTO,
-                        onClick: () => abrirRecebimento(parcela),
-                      }] : []}
                     />
                   );
                 })}
               </div>
               <div className="hidden lg:block">
                 <TableHorizontalScroll fitWidth>
-                  <table className="w-full min-w-[820px] table-fixed text-[11px] border-collapse">
+                  <table className="w-full min-w-[820px] border-collapse">
                     <thead className="bg-gray-50 border-b border-gray-200">
                       <tr>
-                        {["Parcela", "Vencimento", "Valor original", "Valor recebido", "Saldo restante", "Situação", ""].map(col => (
+                        {[
+                          { rotulo: "Parcela", align: "text-center" },
+                          { rotulo: "Vencimento", align: "text-center" },
+                          { rotulo: "Valor da parcela", align: "text-center" },
+                          { rotulo: "Valor recebido", align: "text-center" },
+                          { rotulo: "Saldo a receber", align: "text-center" },
+                          { rotulo: "Situação", align: "text-center" },
+                        ].map(col => (
                           <th
-                            key={col || "acoes"}
-                            className="px-3 py-2.5 text-left text-[10px] font-semibold text-gray-500 uppercase tracking-wide"
+                            key={col.rotulo}
+                            className={cn("px-3 py-2 text-gray-500 uppercase whitespace-nowrap", col.align)}
+                            style={{ fontFamily: fonteFicha, fontSize: "12px", fontWeight: 500 }}
                           >
-                            {col}
+                            {col.rotulo}
                           </th>
                         ))}
                       </tr>
@@ -965,38 +1057,16 @@ export default function ContasAReceberDetalhePage() {
                     <tbody>
                       {parcelas.map(parcela => {
                         const situacaoParcela = rotuloSituacaoParcelaReceber(parcela, titulo, hojeISO);
-                        const podeReceber = podeRegistrarRecebimentoParcela({
-                          titulo,
-                          parcela,
-                          contasAtivas,
-                          userId: user?.id,
-                          ocupado: ocupadoRecebimento || (recebimentoAberto && parcelaRecebimento?.id !== parcela.id),
-                          pendenteDestaParcela: pendenteTitulo?.parcelaId === parcela.id,
-                          pendenteOutraParcela: Boolean(pendenteTitulo && pendenteTitulo.parcelaId !== parcela.id),
-                        }).ok;
+                        const infoParcela = { fontFamily: fonteFicha, fontSize: "14px", fontWeight: 400 };
                         return (
-                          <tr key={parcela.id} className="border-b border-gray-100">
-                            <td className="px-3 py-2.5 text-gray-800">{parcela.numero}</td>
-                            <td className="px-3 py-2.5 text-gray-700 tabular-nums">{formatDateBR(parcela.vencimento)}</td>
-                            <td className="px-3 py-2.5 text-gray-800 tabular-nums">{formatarValorOficial(parcela.valorOriginal)}</td>
-                            <td className="px-3 py-2.5 text-gray-700 tabular-nums">{formatarValorOficial(parcela.principalLiquidado)}</td>
-                            <td className="px-3 py-2.5 text-gray-800 font-medium tabular-nums">{formatarValorOficial(parcela.saldoPrincipal)}</td>
-                            <td className="px-3 py-2.5">
-                              <span className={cn("inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold", classeSituacao(situacaoParcela))}>
-                                {situacaoParcela}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2.5 text-right">
-                              {podeReceber ? (
-                                <button
-                                  type="button"
-                                  className="text-[11px] font-semibold hover:underline"
-                                  style={{ color: FD_PRIMARY }}
-                                  onClick={() => abrirRecebimento(parcela)}
-                                >
-                                  {ROTULO_REGISTRAR_RECEBIMENTO}
-                                </button>
-                              ) : null}
+                          <tr key={parcela.id} className="border-t border-gray-50 hover:bg-gray-50/50">
+                            <td className="px-3 py-2 text-center tabular-nums text-gray-700" style={infoParcela}>{parcela.numero}</td>
+                            <td className="px-3 py-2 text-center tabular-nums text-gray-700" style={infoParcela}>{formatDateBR(parcela.vencimento)}</td>
+                            <td className="px-3 py-2 text-center tabular-nums text-gray-700" style={infoParcela}>{formatarValorOficial(parcela.valorOriginal)}</td>
+                            <td className="px-3 py-2 text-center tabular-nums text-gray-700" style={infoParcela}>{formatarValorOficial(parcela.principalLiquidado)}</td>
+                            <td className="px-3 py-2 text-center tabular-nums text-gray-700" style={infoParcela}>{formatarValorOficial(parcela.saldoPrincipal)}</td>
+                            <td className="px-3 py-2 text-center" style={infoParcela}>
+                              <span style={{ color: corSituacaoFicha(situacaoParcela) }}>{situacaoParcela}</span>
                             </td>
                           </tr>
                         );
@@ -1008,24 +1078,30 @@ export default function ContasAReceberDetalhePage() {
             </>
           )}
         </section>
+      ) : null}
 
-        <SecaoHistoricoRecebimentos
-          carregando={historico.isLoading}
-          erro={historico.error ? {
-            codigo: historico.error.data?.code,
-            mensagem: historico.error.message,
-          } : null}
-          eventos={eventosHistorico}
-          onEstornar={abrirEstorno}
-          mostrarEstorno={oficial => podeEstornarRecebimento({
-            titulo,
-            evento: oficial,
-            userId: user?.id,
-            ocupado: ocupadoRecebimento && !estornoAberto,
-            pendenteOutraLiquidacao: Boolean(pendenteEstorno && pendenteEstorno.liquidacaoId !== oficial.liquidacaoId),
-          }).ok || (pendenteEstorno?.liquidacaoId === oficial.liquidacaoId)}
-        />
-      </div>
+      {abaFicha === "recebimentos" ? (
+        <section className="bg-white border border-gray-200 rounded shadow-sm p-5">
+          <SecaoHistoricoRecebimentos
+            semTitulo
+            mostrarParcela={parcelas.length > 1}
+            carregando={historico.isLoading}
+            erro={historico.error ? {
+              codigo: historico.error.data?.code,
+              mensagem: historico.error.message,
+            } : null}
+            eventos={eventosHistorico}
+            onEstornar={abrirEstorno}
+            mostrarEstorno={oficial => podeEstornarRecebimento({
+              titulo,
+              evento: oficial,
+              userId: user?.id,
+              ocupado: ocupadoRecebimento && !estornoAberto,
+              pendenteOutraLiquidacao: Boolean(pendenteEstorno && pendenteEstorno.liquidacaoId !== oficial.liquidacaoId),
+            }).ok || (pendenteEstorno?.liquidacaoId === oficial.liquidacaoId)}
+          />
+        </section>
+      ) : null}
 
       <DialogCondicaoRecebimento
         aberto={formAberto}
@@ -1084,23 +1160,22 @@ export default function ContasAReceberDetalhePage() {
   );
 }
 
-function textoComponentesAlocacao(alocacao: EventoHistoricoRecebimentoExibicao["alocacoes"][number]): string {
-  const partes = [`Principal ${formatarValorOficial(alocacao.principalLiquidado)}`];
-  if (alocacao.mostrarComponentes) {
-    if (Number(alocacao.desconto)) partes.push(`Desconto ${formatarValorOficial(alocacao.desconto)}`);
-    if (Number(alocacao.juros)) partes.push(`Juros ${formatarValorOficial(alocacao.juros)}`);
-    if (Number(alocacao.multa)) partes.push(`Multa ${formatarValorOficial(alocacao.multa)}`);
-  }
-  return partes.join(" · ");
+function numerosParcelasRecebimento(alocacoes: Array<{ parcelaNumero: number }>): string {
+  const numeros = [...new Set(alocacoes.map(alocacao => alocacao.parcelaNumero))].sort((a, b) => a - b);
+  return numeros.length === 0 ? "—" : numeros.join(", ");
 }
 
 function SecaoHistoricoRecebimentos({
+  semTitulo = false,
+  mostrarParcela,
   carregando,
   erro,
   eventos,
   onEstornar,
   mostrarEstorno,
 }: {
+  semTitulo?: boolean;
+  mostrarParcela: boolean;
   carregando: boolean;
   erro: { codigo?: string; mensagem?: string } | null;
   eventos: EventoHistoricoPagamentoOficial[] | undefined;
@@ -1115,15 +1190,22 @@ function SecaoHistoricoRecebimentos({
     erro: erro != null,
     eventos,
   });
-  const temTotalCompartilhado = linhas.some(linha => linha.mostrarTotalLiquidacao);
   const temAcaoEstorno = oficiais.some(oficial => mostrarEstorno(oficial));
   const mensagemErro = erro
     ? mensagemErroHistoricoRecebimentos(erro.codigo, erro.mensagem)
     : MSG_HISTORICO_RECEBIMENTOS_ERRO;
+  const infoRecebimento = { fontFamily: fonteFicha, fontSize: "14px", fontWeight: 400 };
+  const colunas = [
+    "Data",
+    "Conta",
+    "Valor",
+    ...(mostrarParcela ? ["Parcela"] : []),
+    ...(temAcaoEstorno ? ["Estornar"] : []),
+  ];
 
   return (
-    <section className="px-4 py-4 border-b border-gray-50">
-      <h2 className="text-[13px] font-semibold text-[#4ECDC4] mb-3">Recebimentos</h2>
+    <div>
+      {semTitulo ? null : <h2 className="text-[13px] font-semibold text-[#4ECDC4] mb-3">Recebimentos</h2>}
       {carregando ? (
         <p className="text-[13px] text-gray-400">{MSG_HISTORICO_RECEBIMENTOS_CARREGANDO}</p>
       ) : erro ? (
@@ -1138,31 +1220,15 @@ function SecaoHistoricoRecebimentos({
               return (
               <MobileCard
                 key={evento.liquidacaoId}
-                title={formatDateBR(evento.dataLiquidacao)}
-                subtitle={evento.contaNome}
-                badge={
-                  <span className={cn("inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold", classeSituacao(evento.situacao))}>
-                    {evento.situacao}
+                title={(
+                  <span className={evento.efetivo ? undefined : "text-gray-400"}>
+                    {formatDateBR(evento.dataLiquidacao)}
                   </span>
-                }
+                )}
+                subtitle={evento.contaNome}
                 fields={[
-                  {
-                    label: "Neste título",
-                    value: formatarValorOficial(evento.valorNesteTitulo),
-                    emphasis: evento.efetivo,
-                  },
-                  ...(evento.mostrarTotalLiquidacao ? [{
-                    label: "Total da liquidação",
-                    value: formatarValorOficial(evento.valorMovimentado),
-                  }] : []),
-                  { label: "Parcela", value: evento.parcelasTexto },
-                  ...evento.alocacoes
-                    .filter(aloc => aloc.mostrarComponentes || evento.alocacoes.length > 1)
-                    .map(aloc => ({
-                      label: evento.alocacoes.length > 1 ? `Parcela ${aloc.parcelaNumero}` : "Composição",
-                      value: textoComponentesAlocacao(aloc),
-                    })),
-                  ...(evento.referencia ? [{ label: "Referência", value: evento.referencia }] : []),
+                  { label: "Valor", value: formatarValorOficial(evento.valorNesteTitulo), emphasis: evento.efetivo },
+                  ...(mostrarParcela ? [{ label: "Parcela", value: numerosParcelasRecebimento(evento.alocacoes) }] : []),
                 ]}
                 actions={oficial && mostrarEstorno(oficial) ? [{
                   icon: "undo",
@@ -1176,24 +1242,16 @@ function SecaoHistoricoRecebimentos({
           </div>
           <div className="hidden lg:block">
             <TableHorizontalScroll fitWidth>
-              <table className="w-full min-w-[820px] table-fixed text-[11px] border-collapse">
+              <table className="w-full border-collapse">
                 <thead className="bg-gray-50 border-b border-gray-200">
                   <tr>
-                    {[
-                      "Data",
-                      "Conta",
-                      "Neste título",
-                      ...(temTotalCompartilhado ? ["Total da liquidação"] : []),
-                      "Parcela",
-                      "Referência",
-                      "Situação",
-                      ...(temAcaoEstorno ? [""] : []),
-                    ].map(col => (
+                    {colunas.map(coluna => (
                       <th
-                        key={col || "acoes"}
-                        className="px-3 py-2.5 text-left text-[10px] font-semibold text-gray-500 uppercase tracking-wide"
+                        key={coluna}
+                        className="px-3 py-2 text-center text-gray-500 uppercase whitespace-nowrap"
+                        style={{ fontFamily: fonteFicha, fontSize: "12px", fontWeight: 500 }}
                       >
-                        {col}
+                        {coluna}
                       </th>
                     ))}
                   </tr>
@@ -1201,44 +1259,22 @@ function SecaoHistoricoRecebimentos({
                 <tbody>
                   {linhas.map(evento => {
                     const oficial = eventoOficial(evento.liquidacaoId);
+                    const corLinha = evento.efetivo ? "text-gray-700" : "text-gray-400";
                     return (
-                    <tr
-                      key={evento.liquidacaoId}
-                      className={cn("border-b border-gray-100", !evento.efetivo && "text-gray-500")}
-                    >
-                      <td className="px-3 py-2.5 tabular-nums">{formatDateBR(evento.dataLiquidacao)}</td>
-                      <td className="px-3 py-2.5">{evento.contaNome}</td>
-                      <td className={cn("px-3 py-2.5 tabular-nums", evento.efetivo && "font-medium text-gray-800")}>
-                        {formatarValorOficial(evento.valorNesteTitulo)}
-                      </td>
-                      {temTotalCompartilhado ? (
-                        <td className="px-3 py-2.5 tabular-nums text-gray-600">
-                          {evento.mostrarTotalLiquidacao ? formatarValorOficial(evento.valorMovimentado) : "—"}
-                        </td>
+                    <tr key={evento.liquidacaoId} className="border-t border-gray-50 hover:bg-gray-50/50">
+                      <td className={cn("px-3 py-2 text-center tabular-nums", corLinha)} style={infoRecebimento}>{formatDateBR(evento.dataLiquidacao)}</td>
+                      <td className={cn("px-3 py-2 text-center", corLinha)} style={infoRecebimento}>{evento.contaNome}</td>
+                      <td className={cn("px-3 py-2 text-center tabular-nums", corLinha)} style={infoRecebimento}>{formatarValorOficial(evento.valorNesteTitulo)}</td>
+                      {mostrarParcela ? (
+                        <td className={cn("px-3 py-2 text-center tabular-nums", corLinha)} style={infoRecebimento}>{numerosParcelasRecebimento(evento.alocacoes)}</td>
                       ) : null}
-                      <td className="px-3 py-2.5">
-                        <div>{evento.parcelasTexto}</div>
-                        {evento.alocacoes.some(aloc => aloc.mostrarComponentes || evento.alocacoes.length > 1)
-                          ? evento.alocacoes.map(aloc => (
-                            <div key={`${evento.liquidacaoId}-${aloc.parcelaNumero}`} className="text-[10px] text-gray-500 mt-0.5">
-                              {evento.alocacoes.length > 1 ? `Parcela ${aloc.parcelaNumero}: ` : ""}
-                              {textoComponentesAlocacao(aloc)}
-                            </div>
-                          ))
-                          : null}
-                      </td>
-                      <td className="px-3 py-2.5">{evento.referencia || "—"}</td>
-                      <td className="px-3 py-2.5">
-                        <span className={cn("inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold", classeSituacao(evento.situacao))}>
-                          {evento.situacao}
-                        </span>
-                      </td>
                       {temAcaoEstorno ? (
-                        <td className="px-3 py-2.5 text-right">
+                        <td className="px-3 py-2 text-center">
                           {oficial && mostrarEstorno(oficial) ? (
                             <button
                               type="button"
-                              className="text-[11px] font-semibold text-red-700 hover:underline"
+                              className="text-[14px] font-semibold text-red-700 hover:underline"
+                              style={{ fontFamily: fonteFicha }}
                               onClick={() => onEstornar(oficial)}
                             >
                               {ROTULO_ESTORNAR_RECEBIMENTO}
@@ -1255,7 +1291,7 @@ function SecaoHistoricoRecebimentos({
           </div>
         </>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -1716,7 +1752,7 @@ function BotaoVoltar({ onClick }: { onClick: () => void }) {
       aria-label="Voltar para Contas a Receber"
     >
       <span className="material-icons text-[18px] group-hover:-translate-x-0.5 transition-transform">arrow_back</span>
-      <span className="text-[13px]">Voltar para Contas a Receber</span>
+      <span className="text-[13px]" style={{ fontFamily: fonteFicha }}>Voltar</span>
     </button>
   );
 }

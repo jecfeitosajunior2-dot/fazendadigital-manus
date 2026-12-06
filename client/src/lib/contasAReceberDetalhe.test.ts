@@ -288,8 +288,8 @@ describe("contasAReceberDetalhe — histórico de recebimentos", () => {
     expect(page).not.toContain("Pagamento estornado");
     expect(page).not.toContain("Nenhum pagamento registrado");
     expect(page).toContain("Recebimento");
-    expect(page).toContain("Recebimento estornado");
-    expect(page).toContain("Estorno de recebimento");
+    expect(page).toContain("mostrarParcela");
+    expect(page).not.toContain("Neste título");
   });
 
   it("erro de consulta e isolamento não mostram histórico de outro usuário", () => {
@@ -382,6 +382,15 @@ describe("contasAReceberDetalhe — navegação, tela e restrições", () => {
     expect(page).toContain("hidden lg:block");
     expect(page).toContain("Valor recebido");
     expect(page).toContain("Saldo a receber");
+    expect(page).toContain("Dados do lançamento");
+    expect(page).not.toContain("Editar lançamento");
+    expect(page).toContain("Informações do lançamento");
+    expect(page).toContain("Condição de pagamento");
+    expect(page).toContain("Observações");
+    expect(page).toContain("Parcelamento");
+    expect(page).toContain("Valor total");
+    expect(page).toContain("Categoria");
+    expect(page).toContain("Centro de custo");
     expect(page).toContain("MSG_PARCELAS_AINDA_NAO_DEFINIDAS");
     expect(pagarDetalhe).toContain("Voltar para Contas a Pagar");
     expect(v2Router).toContain("tituloHistoricoPagamentos: protectedProcedure");

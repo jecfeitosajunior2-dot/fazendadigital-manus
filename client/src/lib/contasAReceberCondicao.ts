@@ -3,7 +3,7 @@
  * O servidor continua a autoridade: titulosDefinirParcelas / definirParcelas.
  */
 
-import { fromCentavos, toCentavos } from "@shared/financeiroMoeda";
+import { centavosNaProporcao, fromCentavos, toCentavos } from "@shared/financeiroMoeda";
 import {
   MSG_FIN_PARCELAS_SOMA,
   MSG_FIN_TITULO_CANCELADO,
@@ -18,6 +18,7 @@ import {
   MSG_CONDICAO_VENCIMENTO,
   aplicarModalidadeCondicao,
   aplicarQuantidadeParcelas,
+  formatarValorDigitadoDeOficial,
   parseValorParcela,
   rascunhoInicialDaCondicao,
   somaParcelasRascunho,
@@ -27,7 +28,7 @@ import {
   type ParcelaDefinicaoV2,
   type RascunhoCondicaoPagamento,
 } from "./contasAPagarCondicao";
-import { tituloEstaCancelado, type TituloV2DetalheOficial } from "./contasAPagarListagem";
+import { tituloEstaCancelado, type ParcelaV2Oficial, type TituloV2DetalheOficial } from "./contasAPagarListagem";
 
 export {
   MSG_CONDICAO_NUMERO_DUPLICADO,
@@ -41,8 +42,80 @@ export {
 };
 export type { ErrosCondicaoPagamento, ParcelaDefinicaoV2, RascunhoCondicaoPagamento };
 
+export function editarPedidoNaQuery(search: string): boolean {
+  const bruto = search.startsWith("?") ? search.slice(1) : search;
+  return new URLSearchParams(bruto).get("editar") === "1";
+}
+
+export function totalQueAcompanhaParcela(
+  valorTitulo: string | number,
+  valorParcelaAtual: string | number,
+  valorParcelaNovo: string | number,
+): number | null {
+  const total = toCentavos(valorTitulo) - toCentavos(valorParcelaAtual) + toCentavos(valorParcelaNovo);
+  if (!Number.isFinite(total) || total <= 0) return null;
+  return total;
+}
+
+export function parcelaTemRecebimento(
+  parcela: { principalLiquidado?: string | number | null; quitada?: boolean | null },
+): boolean {
+  if (parcela.quitada === true) return true;
+  return toCentavos(parcela.principalLiquidado ?? 0) > 0;
+}
+
+export function parcelaPodeSerExcluida(entrada: {
+  recebida: boolean;
+  valorTitulo: string | number;
+  valorParcela: string | number;
+  categorias: ReadonlyArray<string | number>;
+}): boolean {
+  if (entrada.recebida) return false;
+  const total = toCentavos(entrada.valorTitulo) - toCentavos(entrada.valorParcela);
+  if (total <= 0) return false;
+  if (entrada.categorias.length === 0) return true;
+  const partes = centavosNaProporcao(entrada.categorias.map(valor => toCentavos(valor)), total);
+  return partes.length === entrada.categorias.length && partes.every(centavos => centavos > 0);
+}
+
+export function textoExclusaoParcela(nome: string, data: string | null, pode: boolean): string {
+  const quando = data ? `de ${data} ` : "";
+  return `A parcela ${quando}de "${nome}" ${pode ? "será excluída." : "não pode ser excluída."}`;
+}
+
+export function valoresIniciaisDaParcela(
+  parcela: Pick<ParcelaV2Oficial, "valorOriginal" | "vencimento">,
+): { valor: string; vencimento: string } {
+  return {
+    valor: formatarValorDigitadoDeOficial(parcela.valorOriginal),
+    vencimento: parcela.vencimento.slice(0, 10),
+  };
+}
+
+export function rascunhoComParcelaAlterada(
+  titulo: Pick<TituloV2DetalheOficial, "parcelas">,
+  parcelaId: number,
+  alteracao: { valor: string; vencimento: string },
+): RascunhoCondicaoPagamento | null {
+  const ordenadas = [...titulo.parcelas].sort((a, b) => a.numero - b.numero);
+  if (!ordenadas.some(parcela => parcela.id === parcelaId)) return null;
+  const linhas = ordenadas.map(parcela => ({
+    numero: parcela.numero,
+    valor: parcela.id === parcelaId ? alteracao.valor : formatarValorDigitadoDeOficial(parcela.valorOriginal),
+    vencimento: parcela.id === parcelaId ? alteracao.vencimento.trim() : parcela.vencimento.slice(0, 10),
+  }));
+  return {
+    modalidade: linhas.length <= 1 ? "unico" : "parcelado",
+    quantidade: linhas.length,
+    linhas,
+  };
+}
+
 export const ROTULO_DEFINIR_PARCELAS = "Definir parcelas";
 export const ROTULO_EDITAR_PARCELAS = "Editar parcelas";
+export const ROTULO_EDITAR_PARCELA = "Editar parcela";
+export const MSG_PARCELA_ATUALIZADA = "Parcela atualizada.";
+export const MSG_PARCELA_FORA_DO_TITULO = "Essa parcela não está neste lançamento.";
 export const MSG_PARCELAS_DEFINIDAS = "Parcelas definidas.";
 export const MSG_PARCELAS_ATUALIZADAS = "Parcelas atualizadas.";
 export const MSG_PARCELAS_ERRO = "Não foi possível gravar as parcelas.";

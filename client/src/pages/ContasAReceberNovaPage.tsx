@@ -17,7 +17,9 @@ import {
   MSG_RECEITA_CADASTRADA,
   MSG_RECEITA_COMPLEMENTO_NAO_ENTROU,
   MSG_RECEITA_CATEGORIA,
+  MSG_RECEITA_CATEGORIA_UNICA,
   MSG_RECEITA_CENTRO,
+  MSG_RECEITA_CENTRO_UNICO,
   MSG_RECEITA_CENTROS,
   MSG_RECEITA_OCUPADA,
   MSG_RECEITA_RATEIO,
@@ -41,6 +43,7 @@ import {
   caminhoNovaReceita,
   caminhoRateioCentros,
   categoriasParaReceita,
+  categoriasLivresNoRateio,
   centrosParaReceita,
   completarReceitaComRetorno,
   retornoReceitaAplicavel,
@@ -58,9 +61,11 @@ import {
   novaChaveIdempotenciaTituloManual,
   pagadoresAtivosReceita,
   parteRateioVazia,
+  pedidosAnexoParcela,
   rascunhoReceitaVazio,
   redistribuirParcelasReceita,
   validarReceitaManual,
+  type AnexoReceitaRascunho,
   type ErrosReceitaManual,
   type RascunhoReceitaManual,
 } from "@/lib/contasAReceberReceita";
@@ -243,6 +248,87 @@ export default function ContasAReceberNovaPage() {
     setLocation(caminho);
   };
 
+  const publicarAnexosParcela = (numero: number, lista: AnexoReceitaRascunho[]) => {
+    setReceita(atual => ({
+      ...atual,
+      anexosParcelas: {
+        ...(atual.anexosParcelas ?? {}),
+        [numero]: lista.slice(0, MAX_ANEXOS_RECEITA),
+      },
+    }));
+  };
+
+  const escolherArquivoDaParcela = async (numero: number, lista: FileList | null) => {
+    const arquivo = lista?.[0];
+    if (!arquivo) return;
+    const atuais = (receita.anexosParcelas ?? {})[numero] ?? [];
+    if (atuais.length >= MAX_ANEXOS_RECEITA) {
+      toast.error("Dá para anexar até 5 arquivos.");
+      return;
+    }
+    try {
+      const dados = await new Promise<string>((resolve, reject) => {
+        const leitor = new FileReader();
+        leitor.onload = () => {
+          const texto = String(leitor.result ?? "");
+          resolve(texto.includes(",") ? texto.slice(texto.indexOf(",") + 1) : texto);
+        };
+        leitor.onerror = () => reject(leitor.error);
+        leitor.readAsDataURL(arquivo);
+      });
+      const salvo = await guardarAnexo.mutateAsync({ nome: arquivo.name, mime: arquivo.type, dados });
+      publicarAnexosParcela(numero, [
+        ...atuais,
+        { nome: salvo.nome, storagePath: salvo.storagePath, tipo: "documento_cobranca" },
+      ]);
+    } catch (erro) {
+      const falha = erro as { message?: string };
+      toast.error(falha.message || "Não foi possível guardar o anexo.");
+    }
+  };
+
+  const clipeDaParcela = (numero: number) => {
+    const anexos = (receita.anexosParcelas ?? {})[numero] ?? [];
+    return (
+      <div className="flex min-h-[34px] flex-wrap items-center gap-2">
+        {anexos.map(anexo => (
+          <span key={anexo.storagePath} className="inline-flex max-w-full items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-[12px] text-gray-800">
+            <Paperclip className="h-3.5 w-3.5 shrink-0" style={{ color: FD_PRIMARY }} aria-hidden="true" />
+            <a href={anexo.storagePath} target="_blank" rel="noreferrer" className="max-w-[120px] truncate font-semibold hover:underline" style={{ color: FD_PRIMARY }}>
+              {anexo.nome}
+            </a>
+            <button
+              type="button"
+              aria-label={`Tirar boleto da parcela ${numero}`}
+              className="text-gray-500 hover:text-gray-800"
+              onClick={() => publicarAnexosParcela(numero, anexos.filter(item => item.storagePath !== anexo.storagePath))}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </span>
+        ))}
+        {anexos.length < MAX_ANEXOS_RECEITA ? (
+          <label
+            className={`inline-flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded border border-gray-200 bg-white ${guardarAnexo.isPending ? "pointer-events-none opacity-50" : ""}`}
+            aria-label={`Anexar boleto da parcela ${numero}`}
+            style={{ color: FD_PRIMARY }}
+          >
+            <Paperclip className="h-4 w-4" />
+            <input
+              type="file"
+              className="sr-only"
+              disabled={guardarAnexo.isPending}
+              onChange={evento => {
+                void escolherArquivoDaParcela(numero, evento.target.files);
+                evento.target.value = "";
+              }}
+            />
+          </label>
+        ) : null}
+      </div>
+    );
+  };
+
   const publicarLinhasAnexo = (linhas: LinhaAnexoReceita[]) => {
     setLinhasAnexo(linhas);
     setReceita(atual => ({
@@ -309,7 +395,9 @@ export default function ContasAReceberNovaPage() {
   const salvando = criarReceita.isPending || apropriarReceita.isPending || guardarAnexo.isPending;
   const avisoRateio = errosReceita.geral === MSG_RECEITA_RATEIO
     || errosReceita.geral === MSG_RECEITA_CATEGORIA
+    || errosReceita.geral === MSG_RECEITA_CATEGORIA_UNICA
     || errosReceita.geral === MSG_RECEITA_CENTRO
+    || errosReceita.geral === MSG_RECEITA_CENTRO_UNICO
     || errosReceita.geral === MSG_RECEITA_CENTROS
     ? errosReceita.geral
     : undefined;
@@ -326,11 +414,14 @@ export default function ContasAReceberNovaPage() {
     }
     setErrosReceita({});
     try {
+      const anexosDasParcelas = pedidosAnexoParcela(receita);
+      const anexosPedidos = receita.anexos.length + anexosDasParcelas.reduce((soma, item) => soma + item.anexos.length, 0);
       const resultado = await criarReceita.mutateAsync({
         ...validado.payload,
         formaPagamento: receita.formaPagamento || null,
         contaRecebimentoId: receita.contaRecebimentoId ? Number(receita.contaRecebimentoId) : null,
         anexos: receita.anexos,
+        anexosParcelas: anexosDasParcelas,
         idempotencyKey: chaveReceitaRef.current,
       });
       const itens = apropriacaoDaReceita(receita);
@@ -344,14 +435,19 @@ export default function ContasAReceberNovaPage() {
       }
       const complementoFalhou = (receita.formaPagamento && resultado.formaSalva === false)
         || (receita.contaRecebimentoId && resultado.contaSalva === false)
-        || (receita.anexos.length > 0 && resultado.anexosSalvos !== receita.anexos.length);
+        || (anexosPedidos > 0 && resultado.anexosSalvos !== anexosPedidos);
       if (rateioFalhou) toast.error(MSG_RECEITA_RATEIO_NAO_ENTROU);
       else if (complementoFalhou) toast.error(MSG_RECEITA_COMPLEMENTO_NAO_ENTROU);
       else toast.success(MSG_RECEITA_CADASTRADA);
       chaveReceitaRef.current = novaChaveIdempotenciaTituloManual();
       await utils.financeiroV2.titulosList.invalidate();
       limparRascunhoReceita();
-      setLocation(resultado.id ? contasAReceberDetalhePath(resultado.id, filtros) : caminhoListaApartirDaReceita(search));
+      const incompleta = rateioFalhou || complementoFalhou;
+      setLocation(
+        resultado.id && incompleta
+          ? contasAReceberDetalhePath(resultado.id, filtros)
+          : caminhoListaApartirDaReceita(search),
+      );
     } catch (erro) {
       const falha = erro as { data?: { code?: string }; message?: string };
       toast.error(mensagemErroReceitaManual(falha.data?.code, falha.message));
@@ -513,10 +609,10 @@ export default function ContasAReceberNovaPage() {
                         <CampoBusca
                           value={parte.categoriaId}
                           placeholder="Digite a categoria"
-                          opcoes={categorias.map(categoria => ({
+                          opcoes={categoriasLivresNoRateio(categorias.map(categoria => ({
                             id: String(categoria.id),
                             nome: nomeCategoriaReceita(categoria, categoriasQuery.data ?? []),
-                          }))}
+                          })), receita.partes, indice)}
                           onChange={categoriaId => setReceita(atual => ({
                             ...atual,
                             partes: atual.partes.map((item, posicao) => posicao === indice ? { ...item, categoriaId } : item),
@@ -715,14 +811,15 @@ export default function ContasAReceberNovaPage() {
                 <h2 className="text-[#4ECDC4]" style={{ fontFamily: "Inter, sans-serif", fontSize: "16px", fontWeight: 600 }}>
                   Parcelas
                 </h2>
-                <div className="hidden gap-4 text-[13px] font-medium text-gray-700 sm:grid sm:grid-cols-[52px_180px_180px_140px]" style={{ fontFamily: "Inter, sans-serif" }}>
+                <div className="hidden gap-4 text-[13px] font-medium text-gray-700 sm:grid sm:grid-cols-[52px_180px_180px_140px_minmax(120px,1fr)]" style={{ fontFamily: "Inter, sans-serif" }}>
                   <span>Parcela</span>
                   <span>Vencimento</span>
                   <span>Valor</span>
                   <span>Porcentagem</span>
+                  <span>Anexo</span>
                 </div>
                 {receita.linhas.map(linha => (
-                  <div key={linha.numero} className="grid grid-cols-1 items-start gap-4 sm:grid-cols-[52px_180px_180px_140px]">
+                  <div key={linha.numero} className="grid grid-cols-1 items-start gap-4 sm:grid-cols-[52px_180px_180px_140px_minmax(120px,1fr)]">
                     <div>
                       <span className="mb-1.5 block text-[13px] font-medium text-gray-700 sm:hidden">Parcela</span>
                       <div className="flex h-[34px] items-center text-[13px] font-semibold text-gray-800">{linha.numero}</div>
@@ -791,6 +888,10 @@ export default function ContasAReceberNovaPage() {
                         />
                         <span className="text-[13px] text-gray-500">%</span>
                       </div>
+                    </div>
+                    <div>
+                      <span className="mb-1.5 block text-[13px] font-medium text-gray-700 sm:hidden">Anexo</span>
+                      {clipeDaParcela(linha.numero)}
                     </div>
                   </div>
                 ))}
@@ -1055,11 +1156,13 @@ export function CampoBusca({
 export function CampoValor({
   value,
   onChange,
+  onBlur,
   invalid,
   required,
 }: {
   value: string;
   onChange: (valor: string) => void;
+  onBlur?: (valor: string) => void;
   invalid?: boolean;
   required?: boolean;
 }) {
@@ -1085,6 +1188,7 @@ export function CampoValor({
           setFocado(false);
           const formatado = textoFormatadoValor(evento.target.value);
           if (formatado !== value) onChange(formatado);
+          onBlur?.(formatado);
         }}
       />
     </div>

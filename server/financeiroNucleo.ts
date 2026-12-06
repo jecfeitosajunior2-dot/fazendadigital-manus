@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { centavosEmPartesIguais, centavosNaProporcao, fromCentavos } from "../shared/financeiroMoeda";
 import { and, count, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import {
   financeiroApropriacoes,
@@ -50,6 +51,7 @@ import {
   MSG_FIN_DATA_ANTES_ABERTURA,
   MSG_FIN_ESCOPO,
   MSG_FIN_FAZENDA_INVALIDA,
+  MSG_FIN_FAZENDA_OBRIGATORIA,
   MSG_FIN_FORMULA_CAIXA,
   MSG_FIN_IDEMPOTENCY,
   MSG_FIN_IDEMPOTENCIA_CONFLITO,
@@ -58,6 +60,7 @@ import {
   MSG_FIN_MOVIMENTO_LIQUIDACAO,
   MSG_FIN_ORIGEM_DUPLICADA,
   MSG_FIN_OVERPAYMENT,
+  MSG_FIN_PARCELA_COM_RECEBIMENTO,
   MSG_FIN_PARCELA_NAO_ENCONTRADA,
   MSG_FIN_PARCELAS_SOMA,
   MSG_FIN_PESSOA_INVALIDA,
@@ -450,6 +453,19 @@ export type FinanceiroNucleoTx = {
   ): Promise<FinTituloRow | null>;
   insertTitulo(row: Omit<FinTituloRow, "id">): Promise<number>;
   updateTituloCondicao(userId: number, id: number, condicao: FinanceiroCondicaoStatus): Promise<void>;
+  updateTituloReceita?(userId: number, id: number, patch: {
+    descricao: string;
+    observacoes: string | null;
+    valorOriginal: string;
+    pessoaId?: number;
+    contraparteNomeSnapshot?: string;
+    dataCompetencia?: string;
+    fazendaOrigemId?: number | null;
+  }): Promise<void>;
+  updateParcelaReceita?(userId: number, id: number, patch: {
+    vencimento: string;
+    valorOriginal: string;
+  }): Promise<void>;
   cancelarTitulo(userId: number, id: number, motivo: string, em: Date): Promise<void>;
   listTitulos(userId: number): Promise<FinTituloRow[]>;
 
@@ -457,6 +473,7 @@ export type FinanceiroNucleoTx = {
   listParcelasPorIds(userId: number, ids: number[]): Promise<FinParcelaRow[]>;
   insertParcela(row: Omit<FinParcelaRow, "id">): Promise<number>;
   deleteParcelasTitulo(userId: number, tituloId: number): Promise<void>;
+  deleteParcela?(userId: number, id: number): Promise<void>;
 
   findLiquidacao(userId: number, id: number): Promise<FinLiquidacaoRow | null>;
   listLiquidacoesPorIds(userId: number, ids: number[]): Promise<FinLiquidacaoRow[]>;
@@ -762,6 +779,32 @@ export async function tituloTemLiquidacaoEfetiva(
     );
     return toCentavos(saldo.principalLiquidado) > 0;
   });
+}
+
+const MAX_PARCELAS_LANCAMENTO = 60;
+
+function dataLancamentoValida(iso: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return false;
+  const ano = Number(match[1]);
+  const mes = Number(match[2]);
+  const dia = Number(match[3]);
+  const data = new Date(ano, mes - 1, dia);
+  return data.getFullYear() === ano && data.getMonth() === mes - 1 && data.getDate() === dia;
+}
+
+function somarMesesLancamento(iso: string, meses: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match || meses === 0) return iso;
+  const ano = Number(match[1]);
+  const mes = Number(match[2]);
+  const dia = Number(match[3]);
+  const destino = new Date(ano, mes - 1 + meses, 1);
+  const ultimo = new Date(destino.getFullYear(), destino.getMonth() + 1, 0).getDate();
+  const diaFinal = Math.min(dia, ultimo);
+  const mesFinal = String(destino.getMonth() + 1).padStart(2, "0");
+  const diaTexto = String(diaFinal).padStart(2, "0");
+  return `${destino.getFullYear()}-${mesFinal}-${diaTexto}`;
 }
 
 async function retryTituloManualBateComPedido(
@@ -1604,6 +1647,266 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
       }, isDuplicateChaveIdempotenciaLiquidacao);
     },
 
+    async atualizarParcelaReceita(userId: number, input: {
+      tituloId: number;
+      parcelaId: number;
+      descricao: string;
+      observacoes?: string | null;
+      valorParcela: number;
+      vencimento: string;
+      categoriaId?: number | null;
+      centroCustoId?: number | null;
+    }, sessao?: SessaoFinanceiro) {
+      const descricao = input.descricao.trim();
+      if (!descricao) toTrpc("Informe a descrição.");
+      if (descricao.length > 255) toTrpc("A descrição passa de 255 caracteres.");
+      const vencimento = input.vencimento.trim().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(vencimento)) toTrpc("Informe uma data de vencimento válida.");
+      const observacoes = input.observacoes?.trim() || null;
+      return store.transaction(async tx => {
+        if (!tx.updateTituloReceita || !tx.updateParcelaReceita) {
+          toTrpc("O banco de dados está indisponível. Nenhum valor foi consultado ou alterado.", "PRECONDITION_FAILED");
+        }
+        const acesso = await abrirSessaoFinanceiro(tx, userId, sessao);
+        const locked = await tx.lockTitulos(userId, [input.tituloId]);
+        const titulo = locked[0] ?? null;
+        if (!titulo) toTrpc(MSG_FIN_TITULO_NAO_ENCONTRADO, "NOT_FOUND");
+        assertUser(titulo.userId, userId);
+        fecharFazendasFinanceiro(acesso, [titulo.fazendaOrigemId]);
+        if (titulo.tipo !== "receber") toTrpc("Este registro não é uma conta a receber.");
+        if (titulo.estado === "cancelado") toTrpc(MSG_FIN_TITULO_CANCELADO);
+        const parcelas = await tx.listParcelasTitulo(userId, titulo.id);
+        const parcela = parcelas.find(item => item.id === input.parcelaId) ?? null;
+        if (!parcela) toTrpc(MSG_FIN_PARCELA_NAO_ENCONTRADA, "NOT_FOUND");
+        await tx.lockParcelas(userId, [parcela.id]);
+        const alocs = await tx.listAlocacoesPorParcelas(userId, [parcela.id], true);
+        const saldo = derivarSaldoParcela(parcela.valorOriginal, alocs.filter(item => item.parcelaId === parcela.id));
+        const recebida = toCentavos(saldo.principalLiquidado) > 0;
+        const valorNovo = toCentavos(input.valorParcela);
+        if (valorNovo <= 0) toTrpc(MSG_FIN_VALOR_POSITIVO);
+        const mudouParcela = valorNovo !== toCentavos(parcela.valorOriginal)
+          || vencimento !== String(parcela.vencimento).slice(0, 10);
+        if (mudouParcela && recebida) toTrpc(MSG_FIN_PARCELA_COM_RECEBIMENTO);
+        const total = toCentavos(titulo.valorOriginal) - toCentavos(parcela.valorOriginal) + valorNovo;
+        if (total <= 0) toTrpc(MSG_FIN_VALOR_POSITIVO);
+        const apropriacoes = await tx.listApropriacoes(userId, titulo.id);
+        const linhasRateio = [...apropriacoes].sort((a, b) => a.id - b.id);
+        const somaApropriacao = linhasRateio.reduce((soma, item) => soma + toCentavos(item.valor), 0);
+        await tx.updateTituloReceita!(userId, titulo.id, {
+          descricao,
+          observacoes,
+          valorOriginal: persistirValor(fromCentavos(total)),
+        });
+        if (mudouParcela) {
+          await tx.updateParcelaReceita!(userId, parcela.id, {
+            vencimento,
+            valorOriginal: persistirValor(fromCentavos(valorNovo)),
+          });
+        }
+        if (linhasRateio.length > 1 && somaApropriacao !== total) {
+          const partes = centavosNaProporcao(linhasRateio.map(item => toCentavos(item.valor)), total);
+          if (partes.length !== linhasRateio.length || partes.some(centavos => centavos <= 0)) {
+            toTrpc("O novo valor não cobre todas as categorias.");
+          }
+          await apropriarNoTx(tx, userId, titulo.id, linhasRateio.map((item, indice) => ({
+            valor: fromCentavos(partes[indice]!),
+            fazendaId: item.fazendaId ?? titulo.fazendaOrigemId,
+            categoriaId: item.categoriaId ?? null,
+            centroCustoId: item.centroCustoId ?? null,
+          })));
+        }
+        const linha = apropriacoes.length === 1 ? apropriacoes[0] : null;
+        if (apropriacoes.length <= 1) {
+          const cobre = Boolean(linha) && toCentavos(linha!.valor) === toCentavos(titulo.valorOriginal);
+          const categoriaId = input.categoriaId !== undefined ? input.categoriaId : (linha?.categoriaId ?? null);
+          const centroCustoId = input.centroCustoId !== undefined ? input.centroCustoId : (linha?.centroCustoId ?? null);
+          const categoriaMudou = (input.categoriaId !== undefined && (input.categoriaId ?? null) !== (linha?.categoriaId ?? null))
+            || (input.centroCustoId !== undefined && (input.centroCustoId ?? null) !== (linha?.centroCustoId ?? null));
+          const deveRegravar = Boolean(categoriaId) && (!linha || (cobre && total !== toCentavos(titulo.valorOriginal)) || categoriaMudou);
+          if (deveRegravar && categoriaId) {
+            const valorLinha = !linha || cobre ? fromCentavos(total) : fromCentavos(toCentavos(linha.valor));
+            if (toCentavos(valorLinha) > total) toTrpc(MSG_FIN_APROPRIACAO_SOMA);
+            await apropriarNoTx(tx, userId, titulo.id, [{
+              valor: valorLinha,
+              fazendaId: titulo.fazendaOrigemId,
+              categoriaId,
+              centroCustoId,
+            }]);
+          }
+        }
+        return { success: true as const, valorOriginal: persistirValor(fromCentavos(total)) };
+      });
+    },
+
+    async excluirParcelaReceita(userId: number, input: {
+      tituloId: number;
+      parcelaId: number;
+    }, sessao?: SessaoFinanceiro) {
+      return store.transaction(async tx => {
+        if (!tx.updateTituloReceita || !tx.deleteParcela) {
+          toTrpc("O banco de dados está indisponível. Nenhum valor foi consultado ou alterado.", "PRECONDITION_FAILED");
+        }
+        const acesso = await abrirSessaoFinanceiro(tx, userId, sessao);
+        const locked = await tx.lockTitulos(userId, [input.tituloId]);
+        const titulo = locked[0] ?? null;
+        if (!titulo) toTrpc(MSG_FIN_TITULO_NAO_ENCONTRADO, "NOT_FOUND");
+        assertUser(titulo.userId, userId);
+        fecharFazendasFinanceiro(acesso, [titulo.fazendaOrigemId]);
+        if (titulo.tipo !== "receber") toTrpc("Este registro não é uma conta a receber.");
+        if (titulo.estado === "cancelado") toTrpc(MSG_FIN_TITULO_CANCELADO);
+        const parcelas = await tx.listParcelasTitulo(userId, titulo.id);
+        const parcela = parcelas.find(item => item.id === input.parcelaId) ?? null;
+        if (!parcela) toTrpc(MSG_FIN_PARCELA_NAO_ENCONTRADA, "NOT_FOUND");
+        await tx.lockParcelas(userId, parcelas.map(item => item.id));
+        const alocs = await tx.listAlocacoesPorParcelas(userId, [parcela.id], true);
+        const saldo = derivarSaldoParcela(parcela.valorOriginal, alocs.filter(item => item.parcelaId === parcela.id));
+        if (toCentavos(saldo.principalLiquidado) > 0) toTrpc(MSG_FIN_PARCELA_COM_RECEBIMENTO);
+        const total = parcelas
+          .filter(item => item.id !== parcela.id)
+          .reduce((soma, item) => soma + toCentavos(item.valorOriginal), 0);
+        if (total <= 0) toTrpc(MSG_FIN_VALOR_POSITIVO);
+        const apropriacoes = await tx.listApropriacoes(userId, titulo.id);
+        const linhasRateio = [...apropriacoes].sort((a, b) => a.id - b.id);
+        const somaApropriacao = linhasRateio.reduce((soma, item) => soma + toCentavos(item.valor), 0);
+        let partes: number[] = [];
+        if (linhasRateio.length > 0 && somaApropriacao !== total) {
+          partes = centavosNaProporcao(linhasRateio.map(item => toCentavos(item.valor)), total);
+          if (partes.length !== linhasRateio.length || partes.some(centavos => centavos <= 0)) {
+            toTrpc("O novo valor não cobre todas as categorias.");
+          }
+        }
+        await tx.updateTituloReceita!(userId, titulo.id, {
+          descricao: titulo.descricao,
+          observacoes: titulo.observacoes ?? null,
+          valorOriginal: persistirValor(fromCentavos(total)),
+        });
+        if (partes.length > 0) {
+          await apropriarNoTx(tx, userId, titulo.id, linhasRateio.map((item, indice) => ({
+            valor: fromCentavos(partes[indice]!),
+            fazendaId: item.fazendaId ?? titulo.fazendaOrigemId,
+            categoriaId: item.categoriaId ?? null,
+            centroCustoId: item.centroCustoId ?? null,
+          })));
+        }
+        await tx.deleteParcela!(userId, parcela.id);
+        return { success: true as const, valorOriginal: persistirValor(fromCentavos(total)) };
+      });
+    },
+
+    async atualizarLancamentoReceita(userId: number, input: {
+      tituloId: number;
+      descricao: string;
+      pessoaId: number;
+      dataCompetencia: string;
+      valorOriginal: number;
+      quantidadeParcelas: number;
+      fazendaOrigemId: number;
+      itens: ApropriarItemInput[];
+    }, sessao?: SessaoFinanceiro) {
+      const descricao = input.descricao.trim();
+      if (!descricao) toTrpc("Informe a descrição.");
+      if (descricao.length > 255) toTrpc("A descrição passa de 255 caracteres.");
+      const dataCompetencia = input.dataCompetencia.trim().slice(0, 10);
+      if (!dataLancamentoValida(dataCompetencia)) toTrpc("Informe a data de emissão.");
+      const totalCentavos = toCentavos(input.valorOriginal);
+      if (totalCentavos <= 0) toTrpc(MSG_FIN_VALOR_POSITIVO);
+      const quantidade = Math.trunc(input.quantidadeParcelas);
+      if (quantidade < 1 || quantidade > MAX_PARCELAS_LANCAMENTO) toTrpc("Informe o parcelamento.");
+      if (input.itens.length < 1) toTrpc("Informe a categoria.");
+      const categoriasVistas = new Set<number>();
+      for (const item of input.itens) {
+        if (item.categoriaId == null) continue;
+        if (categoriasVistas.has(item.categoriaId)) toTrpc("Cada categoria entra uma vez só no rateio.");
+        categoriasVistas.add(item.categoriaId);
+      }
+      return store.transaction(async tx => {
+        if (!tx.updateTituloReceita || !tx.updateParcelaReceita) {
+          toTrpc("O banco de dados está indisponível. Nenhum valor foi consultado ou alterado.", "PRECONDITION_FAILED");
+        }
+        const acesso = await abrirSessaoFinanceiro(tx, userId, sessao);
+        const locked = await tx.lockTitulos(userId, [input.tituloId]);
+        const titulo = locked[0] ?? null;
+        if (!titulo) toTrpc(MSG_FIN_TITULO_NAO_ENCONTRADO, "NOT_FOUND");
+        assertUser(titulo.userId, userId);
+        fecharFazendasFinanceiro(acesso, [titulo.fazendaOrigemId]);
+        if (titulo.tipo !== "receber") toTrpc("Este registro não é uma conta a receber.");
+        if (titulo.estado === "cancelado") toTrpc(MSG_FIN_TITULO_CANCELADO);
+        const fazendaNova = input.fazendaOrigemId;
+        if (!Number.isInteger(fazendaNova) || fazendaNova <= 0) toTrpc(MSG_FIN_FAZENDA_OBRIGATORIA);
+        const fazenda = await tx.findFazenda(userId, fazendaNova);
+        if (!fazenda) toTrpc(MSG_FIN_FAZENDA_INVALIDA, "FORBIDDEN");
+        fecharFazendasFinanceiro(acesso, [titulo.fazendaOrigemId, fazendaNova]);
+        const parcelas = await tx.listParcelasTitulo(userId, titulo.id);
+        const ordenadas = [...parcelas].sort((a, b) => a.numero - b.numero || a.id - b.id);
+        if (ordenadas.length) await tx.lockParcelas(userId, ordenadas.map(item => item.id));
+        let pessoaId = titulo.pessoaId;
+        let nomeCliente = titulo.contraparteNomeSnapshot;
+        if (input.pessoaId !== titulo.pessoaId) {
+          const pessoa = await tx.findPessoa(userId, input.pessoaId);
+          if (!pessoa || !pessoa.ativo) toTrpc(MSG_FIN_PESSOA_INVALIDA, "NOT_FOUND");
+          pessoaId = pessoa.id;
+          nomeCliente = pessoa.nome;
+        }
+        const pessoaMudou = pessoaId !== titulo.pessoaId;
+        const dataMudou = dataCompetencia !== String(titulo.dataCompetencia).slice(0, 10);
+        const valorMudou = totalCentavos !== toCentavos(titulo.valorOriginal);
+        const quantidadeMudou = quantidade !== ordenadas.length;
+        const fazendaMudou = fazendaNova !== titulo.fazendaOrigemId;
+        if ((pessoaMudou || dataMudou || valorMudou || quantidadeMudou || fazendaMudou) && await tituloTemLiquidacaoEfetiva(tx, userId, titulo.id, true)) {
+          toTrpc(MSG_FIN_TITULO_COM_LIQUIDACAO);
+        }
+        await tx.updateTituloReceita!(userId, titulo.id, {
+          descricao,
+          observacoes: titulo.observacoes ?? null,
+          valorOriginal: persistirValor(fromCentavos(totalCentavos)),
+          pessoaId,
+          contraparteNomeSnapshot: nomeCliente,
+          dataCompetencia,
+          fazendaOrigemId: fazendaNova,
+        });
+        if (quantidadeMudou) {
+          const ancora = String(ordenadas[0]?.vencimento ?? dataCompetencia).slice(0, 10);
+          const partes = centavosEmPartesIguais(totalCentavos, quantidade);
+          if (partes.some(centavos => centavos <= 0) || !dataLancamentoValida(ancora)) {
+            toTrpc("O novo valor não cobre todas as parcelas.");
+          }
+          if (ordenadas.length) await tx.deleteParcelasTitulo(userId, titulo.id);
+          for (let indice = 0; indice < partes.length; indice += 1) {
+            await tx.insertParcela({
+              userId,
+              tituloId: titulo.id,
+              numero: indice + 1,
+              vencimento: indice === 0 ? ancora : somarMesesLancamento(ancora, indice),
+              valorOriginal: persistirValor(fromCentavos(partes[indice]!)),
+            });
+          }
+          await tx.updateTituloCondicao(userId, titulo.id, "definida");
+        } else if (valorMudou && ordenadas.length > 0) {
+          const partes = centavosNaProporcao(ordenadas.map(item => toCentavos(item.valorOriginal)), totalCentavos);
+          if (partes.some(centavos => centavos <= 0)) toTrpc("O novo valor não cobre todas as parcelas.");
+          for (let indice = 0; indice < ordenadas.length; indice += 1) {
+            await tx.updateParcelaReceita!(userId, ordenadas[indice]!.id, {
+              vencimento: String(ordenadas[indice]!.vencimento).slice(0, 10),
+              valorOriginal: persistirValor(fromCentavos(partes[indice]!)),
+            });
+          }
+        }
+        await apropriarNoTx(tx, userId, titulo.id, input.itens.map(item => ({
+          valor: item.valor,
+          fazendaId: fazendaNova,
+          categoriaId: item.categoriaId ?? null,
+          centroCustoId: item.centroCustoId ?? null,
+        })));
+        const gravadas = await tx.listParcelasTitulo(userId, titulo.id);
+        return {
+          success: true as const,
+          parcelas: gravadas
+            .map(item => ({ id: item.id, numero: item.numero }))
+            .sort((a, b) => a.numero - b.numero || a.id - b.id),
+        };
+      });
+    },
+
     criarPagamento(userId: number, input: Omit<LiquidacaoCmd, "tipo">, sessao?: SessaoFinanceiro) {
       return this.registrarLiquidacao(userId, { ...input, tipo: "pagamento" }, sessao);
     },
@@ -2437,6 +2740,18 @@ export function createFinanceiroNucleoTxFromDrizzle(drizzleTx: FinanceiroDrizzle
           await drizzleTx.update(financeiroTitulos).set({ condicaoStatus: condicao })
             .where(and(eq(financeiroTitulos.id, id), eq(financeiroTitulos.userId, userId)));
         },
+        async updateTituloReceita(userId, id, patch) {
+          await drizzleTx.update(financeiroTitulos).set({
+            descricao: patch.descricao,
+            observacoes: patch.observacoes,
+            valorOriginal: patch.valorOriginal,
+            ...(patch.pessoaId != null && patch.contraparteNomeSnapshot != null
+              ? { pessoaId: patch.pessoaId, contraparteNomeSnapshot: patch.contraparteNomeSnapshot }
+              : {}),
+            ...(patch.dataCompetencia ? { dataCompetencia: patch.dataCompetencia } : {}),
+            ...(patch.fazendaOrigemId != null ? { fazendaOrigemId: patch.fazendaOrigemId } : {}),
+          }).where(and(eq(financeiroTitulos.id, id), eq(financeiroTitulos.userId, userId)));
+        },
         async cancelarTitulo(userId, id, motivo, em) {
           await drizzleTx.update(financeiroTitulos)
             .set({ estado: "cancelado", motivoCancelamento: motivo, canceladoEm: em })
@@ -2459,6 +2774,12 @@ export function createFinanceiroNucleoTxFromDrizzle(drizzleTx: FinanceiroDrizzle
             .where(and(eq(financeiroParcelas.userId, userId), inArray(financeiroParcelas.id, ids)));
           return rows.map(mapParcela);
         },
+        async updateParcelaReceita(userId, id, patch) {
+          await drizzleTx.update(financeiroParcelas).set({
+            vencimento: patch.vencimento,
+            valorOriginal: patch.valorOriginal,
+          }).where(and(eq(financeiroParcelas.id, id), eq(financeiroParcelas.userId, userId)));
+        },
         async insertParcela(row) {
           const result = await drizzleTx.insert(financeiroParcelas).values({
             userId: row.userId,
@@ -2472,6 +2793,10 @@ export function createFinanceiroNucleoTxFromDrizzle(drizzleTx: FinanceiroDrizzle
         async deleteParcelasTitulo(userId, tituloId) {
           await drizzleTx.delete(financeiroParcelas)
             .where(and(eq(financeiroParcelas.userId, userId), eq(financeiroParcelas.tituloId, tituloId)));
+        },
+        async deleteParcela(userId, id) {
+          await drizzleTx.delete(financeiroParcelas)
+            .where(and(eq(financeiroParcelas.id, id), eq(financeiroParcelas.userId, userId)));
         },
         async findLiquidacao(userId, id) {
           const [row] = await drizzleTx.select().from(financeiroLiquidacoes)

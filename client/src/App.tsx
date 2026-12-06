@@ -45,6 +45,8 @@ import ContasAReceberPage from "./pages/ContasAReceberPage";
 import ContasAReceberNovaPage from "./pages/ContasAReceberNovaPage";
 import ContasAReceberRateioPage from "./pages/ContasAReceberRateioPage";
 import ContasAReceberDetalhePage from "./pages/ContasAReceberDetalhePage";
+import ContasAReceberParcelaPage from "./pages/ContasAReceberParcelaPage";
+import ContasAReceberLancamentoPage from "./pages/ContasAReceberLancamentoPage";
 import ContasFinanceirasV2Page from "./pages/ContasFinanceirasV2Page";
 import { FINANCEIRO_CONTAS_A_PAGAR_PATH } from "./lib/contasAPagarListagem";
 import { FINANCEIRO_CONTAS_A_RECEBER_PATH } from "./lib/contasAReceberListagem";
@@ -247,6 +249,8 @@ function ProtectedRoutes() {
       <Route path={FINANCEIRO_CONTAS_A_PAGAR_PATH} component={ContasAPagarPage} />
       <Route path={FINANCEIRO_CONTAS_A_RECEBER_RATEIO_PATH} component={ContasAReceberRateioPage} />
       <Route path={FINANCEIRO_CONTAS_A_RECEBER_NOVA_PATH} component={ContasAReceberNovaPage} />
+      <Route path={`${FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id/parcela/:parcelaId`} component={ContasAReceberParcelaPage} />
+      <Route path={`${FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id/lancamento`} component={ContasAReceberLancamentoPage} />
       <Route path={`${FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id`} component={ContasAReceberDetalhePage} />
       <Route path={FINANCEIRO_CONTAS_A_RECEBER_PATH} component={ContasAReceberPage} />
       <Route path={FINANCEIRO_CONTAS_V2_PATH} component={ContasFinanceirasV2Page} />

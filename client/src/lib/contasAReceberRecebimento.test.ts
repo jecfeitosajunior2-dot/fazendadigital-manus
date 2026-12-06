@@ -24,7 +24,9 @@ import {
   MSG_RECEBIMENTO_RETRY_MESMA_CHAVE,
   MSG_RECEBIMENTO_SEM_PARCELAS,
   PREFIXO_RECEBIMENTO_PENDENTE,
+  ROTULO_INFORMAR_RECEBIMENTO,
   ROTULO_REGISTRAR_RECEBIMENTO,
+  parcelaPedidaNaQuery,
   apagarRecebimentoPendente,
   chaveArmazenamentoRecebimentoPendente,
   contasAtivasParaRecebimento,
@@ -446,6 +448,19 @@ describe("contasAReceberRecebimento — tela e contrato oficial", () => {
     expect(page).not.toContain("descontoLiquidado");
     expect(page).not.toContain("Valor do pagamento");
     expect(lista).not.toContain("liquidacaoReceber");
+    expect(lista).toContain("ROTULO_INFORMAR_RECEBIMENTO");
+    expect(lista).toContain("Clonar");
+    expect(lista).toContain("Excluir");
+    expect(lista).toContain("titulosExcluirParcelaReceita");
+    expect(lista).toContain("ParcelaReceberAvisos");
+    expect(lista).not.toContain("titulosCancelar");
+    expect(lista).not.toContain("sai da lista");
+    expect(lista).not.toContain("onAbrir");
+    expect(page).toContain("editarPedidoNaQuery");
+    expect(page).toContain("parcelaPedidaNaQuery");
+    expect(ROTULO_INFORMAR_RECEBIMENTO).toBe("Informar recebimento");
+    expect(parcelaPedidaNaQuery("?venc=2027-01&receber=12")).toBe(12);
+    expect(parcelaPedidaNaQuery("?receber=0")).toBeNull();
     expect(pagarPage).toContain("liquidacaoPagar");
     expect(ROTULO_REGISTRAR_RECEBIMENTO).toBe("Registrar recebimento");
   });
