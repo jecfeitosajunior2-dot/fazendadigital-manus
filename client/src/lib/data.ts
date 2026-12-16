@@ -81,7 +81,6 @@ export const menuItems: MenuItem[] = [
       { label: "Contas a Receber", icon: "", path: "/financeiro/contas-a-receber" },
       { label: "Contas a Pagar", icon: "", path: "/financeiro/contas-a-pagar" },
       { label: "Caixa e Bancos", icon: "", path: "/financeiro/v2/contas" },
-      { label: "Relatórios", icon: "", path: "/financeiro/relatorios" },
     ],
   },
   {

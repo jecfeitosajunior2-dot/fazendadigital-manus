@@ -28,7 +28,7 @@ describe("financeiroRelatorios — tela e exportação", () => {
     expect(page).not.toContain("trpc.financeiro.");
     expect(page).not.toContain("Lucro");
     expect(app).toContain("FinanceiroRelatoriosPage");
-    expect(nav).toContain("Relatórios");
+    expect(nav).not.toContain("Relatórios");
     const rel = montarRelatorioFinanceiroV2({
       contas: [{ id: 1, nome: "Caixa", ativa: true, saldoAtual: 5000 }],
       titulos: [],

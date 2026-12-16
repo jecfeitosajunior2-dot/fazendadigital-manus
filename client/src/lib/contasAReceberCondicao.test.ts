@@ -22,6 +22,8 @@ import {
   aplicarQuantidadeParcelas,
   diferencaParcelasRascunho,
   mensagemErroDefinirParcelasReceber,
+  lancamentoPodeSerExcluido,
+  parcelaUnicaApagaLancamento,
   parcelaPodeSerExcluida,
   parcelaTemRecebimento,
   textoExclusaoParcela,
@@ -308,28 +310,48 @@ describe("contasAReceberCondicao — uma parcela", () => {
     expect(parcelaPage).toContain("ROTULO_EDITAR_PARCELA");
     expect(parcelaPage).toContain("Detalhes da parcela");
     expect(parcelaPage).toContain("Ver o lançamento");
+    expect(parcelaPage).toContain('get("origem") === "receber"');
     expect(parcelaPage).not.toContain("Para ver o lançamento inteiro");
     expect(parcelaPage).not.toContain("Outras ações");
+    expect(parcelaPage).toContain("ROTULO_CONFIRMAR_RECEBIMENTO");
+    expect(parcelaPage).not.toContain("MSG_CONFIRMAR_RECEBIMENTO");
+    expect(parcelaPage).toContain("!modoEditar && veioParaReceber");
+    expect(parcelaPage).toContain("embutido");
+    expect(parcelaPage).toContain("Preparando o recebimento...");
+    expect(parcelaPage).toContain('pode.motivo === "recebida"');
+    expect(parcelaPage).toMatch(/if \(veioParaReceber\) \{\r?\n {8}voltar\(\);/);
+    expect(parcelaPage).not.toContain("veioParaReceber ? abrirInformarRecebimento : undefined");
     expect(parcelaPage).not.toContain("ROTULO_INFORMAR_RECEBIMENTO");
     expect(parcelaPage).toContain('get("editar") === "1"');
     expect(parcelaPage).toContain("onClick={voltar}");
-    expect(parcelaPage).not.toContain("modoEditar ? irParaLeitura : voltar");
+    expect(parcelaPage).not.toContain("irParaLeitura");
+    expect(parcelaPage).toMatch(/tituloHistoricoPagamentos\.invalidate\(\),\r?\n\s+\]\);\r?\n\s+voltar\(\);/);
     expect(parcelaPage).toContain("titulosAtualizarParcelaReceita");
     expect(parcelaPage).toContain("anexosParcela");
     expect(parcelaPage).toContain("parcelaId: parcelaId ?? undefined");
     expect(parcelaPage).toContain("Forma de pagamento");
+    expect(parcelaPage).toContain("recebida ? <CaixaTravada texto={formaNome} />");
+    expect(parcelaPage).toContain("recebida ? <CaixaTravada texto={contaNome} />");
+    expect(parcelaPage).toContain("opcoes={contasAtivasRecebimento.map(conta => ({ id: String(conta.id), nome: conta.nome }))}");
+    expect(parcelaPage).not.toContain("opcoes={contas.map");
+    expect(parcelaPage).not.toContain("MSG_FIN_PARCELA_COM_RECEBIMENTO");
     expect(parcelaPage).toContain("Observações");
     expect(parcelaPage).toContain("Anexo");
     expect(parcelaPage).toContain("Escolher arquivo");
+    expect(parcelaPage).toContain("lerArquivoEscolhido");
+    expect(parcelaPage).not.toContain('className="sr-only"');
     expect(parcelaPage).toContain("Adicionar arquivo");
     expect(parcelaPage).toContain("Do lançamento");
     expect(parcelaPage).toContain("Desta parcela");
     expect(parcelaPage).toContain("variasParcelas");
     expect(parcelaPage).toContain("rotuloParcelamentoReceita");
-    expect(parcelaPage).toContain("...(variasParcelas ?");
+    expect(parcelaPage).toContain("titulo.parcelas.length > 1 ? (complemento?.anexosParcela ?? []) : (complemento?.anexos ?? [])");
+    expect(v2Router).toContain("salvo.anexoNoLancamento ? null : input.parcelaId");
+    expect(nucleo).toContain("anexoNoLancamento: parcelas.length <= 1");
     expect(complementoDb).toContain("anexos !== undefined && await tabelaExiste");
     expect(parcelaPage).toContain("complementoQuery.data?.anexos");
     expect(parcelaPage).toContain("Tipo de anexo");
+    expect(parcelaPage.split('side="top"').length - 1).toBe(2);
     expect(parcelaPage).not.toContain("Anexar arquivo");
     expect(parcelaPage).toContain("Editar lançamento");
     expect(parcelaPage).not.toContain("Juros");
@@ -371,11 +393,53 @@ describe("contasAReceberCondicao — uma parcela", () => {
     expect(avisoParcela).toContain("Entendi");
     expect(avisoParcela).toContain("Cancelar");
     expect(lista).toContain("parcelaPodeSerExcluida");
+    expect(lista).toContain("titulosExcluirLancamentoReceita");
+    expect(lista).toContain("ROTULO_EXCLUIR_LANCAMENTO");
+    expect(lista).toContain("parcelaUnicaApagaLancamento");
+    const aberta = { principalLiquidado: 0, quitada: false };
+    expect(parcelaUnicaApagaLancamento({
+      origemTipo: "manual",
+      estado: "ativo",
+      parcelas: [aberta],
+    })).toBe(true);
+    expect(parcelaUnicaApagaLancamento({
+      origemTipo: "manual",
+      estado: "ativo",
+      parcelas: [aberta, aberta],
+    })).toBe(false);
+    expect(parcelaUnicaApagaLancamento({
+      origemTipo: "compra_insumos",
+      estado: "ativo",
+      parcelas: [aberta],
+    })).toBe(false);
+    expect(lancamentoPodeSerExcluido({
+      origemTipo: "manual",
+      estado: "ativo",
+      parcelas: [aberta],
+    })).toBe(false);
+    expect(lancamentoPodeSerExcluido({
+      origemTipo: "manual",
+      estado: "ativo",
+      parcelas: [aberta, aberta],
+    })).toBe(true);
+    expect(lancamentoPodeSerExcluido({
+      origemTipo: "manual",
+      estado: "ativo",
+      parcelas: [aberta, { principalLiquidado: 10, quitada: false }],
+    })).toBe(false);
+    expect(lancamentoPodeSerExcluido({
+      origemTipo: "compra_insumos",
+      estado: "ativo",
+      parcelas: [aberta, aberta],
+    })).toBe(false);
     expect(parcelaPage).not.toContain("Quantidade de parcelas");
     expect(lancamentoPage).toContain("titulosAtualizarLancamentoReceita");
     expect(lancamentoPage).toContain("Escolher arquivo");
+    expect(lancamentoPage).toContain("lerArquivoEscolhido");
+    expect(lancamentoPage).not.toContain('className="sr-only"');
     expect(lancamentoPage).toContain("Adicionar arquivo");
     expect(lancamentoPage).toContain("Tipo de anexo");
+    expect(lancamentoPage.split('side="top"').length - 1).toBe(2);
     expect(lancamentoPage).toContain("titulosComplementoReceita");
     expect(lancamentoPage).not.toContain("Anexar boleto da parcela");
     expect(lancamentoPage).toContain("fazendaOrigemId");
@@ -409,6 +473,8 @@ describe("contasAReceberCondicao — tela e contrato oficial", () => {
     expect(page).not.toContain("Pagamento único");
     expect(lista).not.toContain("titulosDefinirParcelas");
     expect(pagarPage).toContain("financeiroV2.titulosDefinirParcelas");
+    expect(parcelaPage).not.toContain("rotuloHistorico");
+    expect(parcelaPage).not.toContain('["Data", "Conta", "Valor", "Situação"]');
   });
 
   it("não altera o núcleo: a operação oficial continua a autoridade", () => {

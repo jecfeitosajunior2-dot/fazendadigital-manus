@@ -33,6 +33,21 @@ const MIMES_ANEXO: Record<string, "pdf" | "jpg" | "png" | "webp"> = {
   "image/webp": "webp",
 };
 
+const ALIAS_MIME_ANEXO: Record<string, string> = {
+  "image/jpg": "image/jpeg",
+  "image/pjpeg": "image/jpeg",
+  "image/x-png": "image/png",
+  "application/x-pdf": "application/pdf",
+};
+
+const MIME_POR_EXTENSAO_ANEXO: Record<string, string> = {
+  pdf: "application/pdf",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
+
 export function formaReceitaValida(valor: string | null | undefined): FormaReceitaId | null {
   const id = (valor ?? "").trim();
   const achada = FORMAS_RECEITA.find(item => item.id === id);
@@ -55,8 +70,18 @@ export function nomeTipoAnexoReceita(valor: string | null | undefined): string {
   return TIPOS_ANEXO_RECEITA.find(item => item.id === id)?.nome ?? "";
 }
 
+export function mimeAnexoReceita(mime: string | null | undefined, nome?: string | null): string {
+  const declarado = (mime ?? "").split(";")[0].trim().toLowerCase();
+  const alias = ALIAS_MIME_ANEXO[declarado] ?? declarado;
+  if (MIMES_ANEXO[alias]) return alias;
+  const trecho = (nome ?? "").trim().toLowerCase();
+  const ponto = trecho.lastIndexOf(".");
+  const ext = ponto >= 0 ? trecho.slice(ponto + 1) : "";
+  return MIME_POR_EXTENSAO_ANEXO[ext] ?? "";
+}
+
 export function extensaoAnexoReceita(mime: string): "pdf" | "jpg" | "png" | "webp" | null {
-  return MIMES_ANEXO[mime] ?? null;
+  return MIMES_ANEXO[mimeAnexoReceita(mime)] ?? null;
 }
 
 export function erroAnexoReceita(mime: string, bytes: number): string | null {

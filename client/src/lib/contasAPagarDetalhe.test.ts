@@ -34,6 +34,7 @@ import {
   linkOrigemContasAPagar,
   mensagemErroHistoricoPagamentos,
   montarEventosHistoricoPagamentos,
+  pagamentosVisiveisNaParcela,
   resumoOficialContasAPagar,
   rotuloCondicaoPagamento,
   rotuloEstadoTitulo,
@@ -184,6 +185,7 @@ describe("contasAPagarDetalhe — resumo oficial", () => {
       parcelas: [parcela(1, 1, "2026-11-01", "100.00", 0, 100)],
     });
     expect(rotuloSituacaoParcela(aberto.parcelas[0]!, aberto)).toBe("Em aberto");
+    expect(rotuloSituacaoParcela(aberto.parcelas[0]!, aberto, "2026-12-01")).toBe("Vencida");
 
     const parcial = titulo({
       situacao: "parcial",
@@ -442,6 +444,9 @@ describe("contasAPagarDetalhe — histórico de pagamentos", () => {
       dataLiquidacao: "2026-03-08",
     });
     expect(linhas.some(l => l.situacao === "Pagamento" && l.efetivo)).toBe(false);
+    const vigente = eventoPagamento({ liquidacaoId: 13, estornadaPorLiquidacaoId: null });
+    expect(pagamentosVisiveisNaParcela([original, estorno, vigente]).map(item => item.liquidacaoId)).toEqual([13]);
+    expect(page).toContain("pagamentosVisiveisNaParcela");
   });
 
   it("título cancelado e título sem parcelas não inventam evento de pagamento", () => {
@@ -469,6 +474,19 @@ describe("contasAPagarDetalhe — tela e compatibilidade", () => {
     );
     expect(page).toContain("financeiroV2.titulosGet");
     expect(page).toContain("Voltar para Contas a Pagar");
+    expect(page).toContain("Dados do lançamento");
+    expect(page).toContain("Informações do lançamento");
+    expect(page).toContain("Saldo a pagar");
+    expect(page).toContain("Pagamentos (${qtdPagamentos})");
+    expect(page).toContain("mostrarParcela");
+    const ordemParcela = page.indexOf('...(mostrarParcela ? ["Parcela"] : [])');
+    expect(page.indexOf('"Data"', ordemParcela)).toBeGreaterThan(ordemParcela);
+    expect(page.indexOf('"Conta"', ordemParcela)).toBeGreaterThan(page.indexOf('"Data"', ordemParcela));
+    expect(page.indexOf('"Valor"', ordemParcela)).toBeGreaterThan(page.indexOf('"Conta"', ordemParcela));
+    expect(page.indexOf('"Situação"', ordemParcela)).toBeGreaterThan(page.indexOf('"Valor"', ordemParcela));
+    expect(page).not.toContain("Neste título");
+    expect(page).not.toContain("Informações da obrigação");
+    expect(page).not.toContain("Fraunces");
     expect(page).toContain("MSG_CONDICAO_PAGAMENTO_A_DEFINIR");
     expect(page).toContain("MSG_NENHUM_PAGAMENTO_REGISTRADO");
     expect(page).toContain("tituloHistoricoPagamentos");

@@ -15,12 +15,13 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { useAuth } from "@/_core/hooks/useAuth";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { formatDateBR, formatDateInputLocal } from "@/lib/date-utils";
-import { parcelaPodeSerExcluida, parcelaTemRecebimento } from "@/lib/contasAReceberCondicao";
+import { lancamentoPodeSerExcluido, parcelaPodeSerExcluida, parcelaTemRecebimento, parcelaUnicaApagaLancamento, ROTULO_EXCLUIR_LANCAMENTO } from "@/lib/contasAReceberCondicao";
 import { cn, formatCurrencyBrl } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
 import { MSG_FIN_TITULO_CANCELADO } from "@shared/financeiroNucleo";
 import type { TituloV2DetalheOficial, TituloV2ListaBruta } from "@/lib/contasAPagarListagem";
 import {
+  FILTRO_ATIVOS,
   FINANCEIRO_CONTAS_A_RECEBER_PATH,
   TEXTO_A_DEFINIR,
   contasAReceberDetalhePath,
@@ -36,6 +37,7 @@ import {
   linhaVencida,
   linhasDaListagemAReceber,
   anexosVisiveisNaLinha,
+  opcoesSituacaoContasAReceber,
   ordenarLinhasContasAReceber,
   paginaDaListaReceber,
   periodoMesAnterior,
@@ -71,6 +73,11 @@ function pesquisaDaQuery(search: string): string {
   return paramsDaQuery(search).get("q")?.trim() ?? "";
 }
 
+function situacaoDaQuery(search: string): string {
+  const valor = paramsDaQuery(search).get("situacao")?.trim() ?? "";
+  return opcoesSituacaoContasAReceber().some(opcao => opcao.value === valor) ? valor : FILTRO_ATIVOS;
+}
+
 function fazendaDaQuery(search: string): string {
   const valor = paramsDaQuery(search).get("fazenda")?.trim() ?? "";
   return /^\d+$/.test(valor) ? valor : "";
@@ -90,7 +97,12 @@ function filtroDaQuery(search: string): FiltroVencimentoReceber {
   return { modo: "todas" };
 }
 
-function caminhoLista(pesquisa: string, filtro: FiltroVencimentoReceber, fazendaId = ""): string {
+function caminhoLista(
+  pesquisa: string,
+  filtro: FiltroVencimentoReceber,
+  fazendaId = "",
+  situacao = FILTRO_ATIVOS,
+): string {
   const params = new URLSearchParams();
   if (filtro.modo === "hoje") params.set("venc", "hoje");
   if (filtro.modo === "mes") params.set("venc", filtro.anoMes);
@@ -101,6 +113,7 @@ function caminhoLista(pesquisa: string, filtro: FiltroVencimentoReceber, fazenda
     if (filtro.ate) params.set("ate", filtro.ate);
   }
   if (/^\d+$/.test(fazendaId)) params.set("fazenda", fazendaId);
+  if (situacao && situacao !== FILTRO_ATIVOS) params.set("situacao", situacao);
   if (pesquisa.trim()) params.set("q", pesquisa.trim());
   const qs = params.toString();
   return qs ? `${FINANCEIRO_CONTAS_A_RECEBER_PATH}?${qs}` : FINANCEIRO_CONTAS_A_RECEBER_PATH;
@@ -177,11 +190,11 @@ function somarValoresLinhas(linhas: LinhaContasAReceber[]): number {
   return centavos / 100;
 }
 
-function corSituacaoLinha(linha: LinhaContasAReceber): string {
-  const texto = rotuloSituacaoLinhaReceber(linha);
+function corSituacaoLinha(linha: LinhaContasAReceber, hojeISO: string): string {
+  const texto = rotuloSituacaoLinhaReceber(linha, hojeISO);
   if (texto === "Cancelado") return "#6B7280";
   if (texto === "Recebida" || texto === "Liquidado") return "#16A34A";
-  if (texto === "Vencido") return "#DC2626";
+  if (texto === "Vencido" || texto === "Vencida") return "#DC2626";
   if (texto === "Parcial") return "#D97706";
   return "#0369A1";
 }
@@ -208,8 +221,9 @@ function nomesCategoriaPorId(
   return nomes;
 }
 
-function textoAvisoLista(pesquisa: string, filtro: FiltroVencimentoReceber): string {
+function textoAvisoLista(pesquisa: string, filtro: FiltroVencimentoReceber, situacao: string): string {
   if (pesquisa.trim()) return "Nenhuma conta a receber encontrada.";
+  if (situacao && situacao !== FILTRO_ATIVOS) return "Nenhuma conta a receber com esses filtros.";
   if (filtro.modo === "hoje") return "Nenhuma conta a receber com vencimento hoje.";
   if (filtro.modo === "mes") return `Nenhuma conta a receber com vencimento em ${rotuloMesAno(filtro.anoMes)}.`;
   if (filtro.modo === "ano") return `Nenhuma conta a receber com vencimento em ${filtro.ano}.`;
@@ -225,6 +239,7 @@ export default function ContasAReceberPage() {
   const hojeISO = formatDateInputLocal();
   const [pesquisa, setPesquisa] = useState(() => pesquisaDaQuery(search));
   const [fazendaId, setFazendaId] = useState(() => fazendaDaQuery(search));
+  const [situacao, setSituacao] = useState(() => situacaoDaQuery(search));
   const [filtroVencimento, setFiltroVencimento] = useState<FiltroVencimentoReceber>(() => filtroDaQuery(search));
   const [painelPeriodoAberto, setPainelPeriodoAberto] = useState(false);
   const [rascunhoDe, setRascunhoDe] = useState("");
@@ -233,8 +248,8 @@ export default function ContasAReceberPage() {
   const [pagina, setPagina] = useState(1);
   const [tamanhoPagina, setTamanhoPagina] = useState<TablePageSize>(100);
   const filtros = useMemo(
-    () => ({ ...filtrosContasAReceberTodasDatas(hojeISO), pesquisa, fazendaId }),
-    [hojeISO, pesquisa, fazendaId],
+    () => ({ ...filtrosContasAReceberTodasDatas(hojeISO), pesquisa, fazendaId, situacao }),
+    [hojeISO, pesquisa, fazendaId, situacao],
   );
   const [detalhes, setDetalhes] = useState<TituloV2DetalheOficial[] | null>(null);
   const [categoriasPorTitulo, setCategoriasPorTitulo] = useState<Record<number, number[]>>({});
@@ -246,6 +261,7 @@ export default function ContasAReceberPage() {
 
   const listQuery = trpc.financeiroV2.titulosList.useQuery();
   const excluirParcela = trpc.financeiroV2.titulosExcluirParcelaReceita.useMutation();
+  const excluirLancamento = trpc.financeiroV2.titulosExcluirLancamentoReceita.useMutation();
   const fazendasQuery = trpc.fazendas.list.useQuery();
   const categoriasQuery = trpc.financeiroV2.categoriasList.useQuery();
   const fazendas = [...(fazendasQuery.data ?? [])].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
@@ -328,8 +344,9 @@ export default function ContasAReceberPage() {
     const params = paramsDaQuery(search);
     const q = params.get("q")?.trim() ?? "";
     const fazenda = fazendaDaQuery(search);
+    const proximaSituacao = situacaoDaQuery(search);
     const proximoFiltro = filtroDaQuery(search);
-    const destino = caminhoLista(q, proximoFiltro, fazenda);
+    const destino = caminhoLista(q, proximoFiltro, fazenda, proximaSituacao);
     const atual = search.startsWith("?") ? search : search ? `?${search}` : "";
     const destinoSearch = destino.includes("?") ? destino.slice(destino.indexOf("?")) : "";
     if (atual !== destinoSearch) {
@@ -338,18 +355,19 @@ export default function ContasAReceberPage() {
     }
     setPesquisa(q);
     setFazendaId(fazenda);
+    setSituacao(proximaSituacao);
     setFiltroVencimento(proximoFiltro);
   }, [search, setLocation]);
 
   const definirFiltroVencimento = (proximo: FiltroVencimentoReceber) => {
     setFiltroVencimento(proximo);
-    setLocation(caminhoLista(pesquisa, proximo, fazendaId), { replace: true });
+    setLocation(caminhoLista(pesquisa, proximo, fazendaId, situacao), { replace: true });
   };
 
   const definirFazenda = (proxima: string) => {
     const id = /^\d+$/.test(proxima) ? proxima : "";
     setFazendaId(id);
-    setLocation(caminhoLista(pesquisa, filtroVencimento, id), { replace: true });
+    setLocation(caminhoLista(pesquisa, filtroVencimento, id, situacao), { replace: true });
   };
 
   const abrirPainelPeriodo = () => {
@@ -368,7 +386,7 @@ export default function ContasAReceberPage() {
   };
 
   const abrirDetalhe = (linha: LinhaContasAReceber) => {
-    const qs = caminhoLista(pesquisa, filtroVencimento, fazendaId).split("?")[1] ?? "";
+    const qs = caminhoLista(pesquisa, filtroVencimento, fazendaId, situacao).split("?")[1] ?? "";
     if (linha.parcelaId != null) {
       setLocation(contasAReceberParcelaPath(linha.tituloId, linha.parcelaId, qs));
       return;
@@ -377,7 +395,13 @@ export default function ContasAReceberPage() {
     setLocation(qs ? `${base}?${qs}` : base);
   };
 
-  const consultaDaLinha = () => new URLSearchParams(caminhoLista(pesquisa, filtroVencimento, fazendaId).split("?")[1] ?? "");
+  const definirSituacao = (proxima: string) => {
+    const valor = opcoesSituacaoContasAReceber().some(opcao => opcao.value === proxima) ? proxima : FILTRO_ATIVOS;
+    setSituacao(valor);
+    setLocation(caminhoLista(pesquisa, filtroVencimento, fazendaId, valor), { replace: true });
+  };
+
+  const consultaDaLinha = () => new URLSearchParams(caminhoLista(pesquisa, filtroVencimento, fazendaId, situacao).split("?")[1] ?? "");
 
   const informarRecebimento = (linha: LinhaContasAReceber) => {
     if (!linhaPodeInformarRecebimento(linha)) {
@@ -385,9 +409,9 @@ export default function ContasAReceberPage() {
       return;
     }
     if (linha.parcelaId == null) return;
-    const params = consultaDaLinha();
-    params.set("receber", String(linha.parcelaId));
-    setLocation(`${contasAReceberDetalhePath(linha.tituloId)}?${params.toString()}`);
+    const destino = contasAReceberParcelaPath(linha.tituloId, linha.parcelaId, consultaDaLinha().toString());
+    const separador = destino.includes("?") ? "&" : "?";
+    setLocation(`${destino}${separador}origem=receber`);
   };
 
   const editarReceita = (linha: LinhaContasAReceber) => {
@@ -441,6 +465,21 @@ export default function ContasAReceberPage() {
     const detalhe = detalhes?.find(item => item.id === linha.tituloId) as (TituloV2DetalheOficial & {
       apropriacoes?: Array<{ valor: string | number }>;
     }) | undefined;
+    if (detalhe && parcelaUnicaApagaLancamento({
+      origemTipo: detalhe.origemTipo,
+      estado: detalhe.estado,
+      parcelas: detalhe.parcelas,
+    })) {
+      setAvisoExcluir({
+        tituloId: linha.tituloId,
+        parcelaId: linha.parcelaId,
+        nome,
+        data: null,
+        podeExcluir: true,
+        alvo: "lancamento",
+      });
+      return;
+    }
     const podeExcluir = Boolean(
       linha.parcelaId != null
       && detalhe
@@ -457,22 +496,54 @@ export default function ContasAReceberPage() {
       nome,
       data: dataBr && dataBr !== "—" ? dataBr : null,
       podeExcluir,
+      alvo: "parcela",
+    });
+  };
+
+  const podeExcluirLancamentoDaLinha = (linha: LinhaContasAReceber) => {
+    const detalhe = detalhes?.find(item => item.id === linha.tituloId);
+    if (!detalhe) return false;
+    return lancamentoPodeSerExcluido({
+      origemTipo: detalhe.origemTipo,
+      estado: detalhe.estado,
+      parcelas: detalhe.parcelas,
+    });
+  };
+
+  const abrirExclusaoLancamento = (linha: LinhaContasAReceber) => {
+    if (!podeExcluirLancamentoDaLinha(linha)) return;
+    setAvisoExcluir({
+      tituloId: linha.tituloId,
+      parcelaId: linha.parcelaId,
+      nome: linha.descricao.trim() || "lançamento",
+      data: null,
+      podeExcluir: true,
+      alvo: "lancamento",
     });
   };
 
   const confirmarExclusao = async () => {
-    if (!avisoExcluir?.podeExcluir || avisoExcluir.parcelaId == null) return;
+    if (!avisoExcluir?.podeExcluir) return;
+    const falhaPadrao = avisoExcluir.alvo === "lancamento"
+      ? "Não foi possível excluir o lançamento."
+      : "Não foi possível excluir a parcela.";
     try {
-      await excluirParcela.mutateAsync({
-        tituloId: avisoExcluir.tituloId,
-        parcelaId: avisoExcluir.parcelaId,
-      });
-      toast.success("Parcela excluída.");
+      if (avisoExcluir.alvo === "lancamento") {
+        await excluirLancamento.mutateAsync({ tituloId: avisoExcluir.tituloId });
+        toast.success("Lançamento excluído.");
+      } else {
+        if (avisoExcluir.parcelaId == null) return;
+        await excluirParcela.mutateAsync({
+          tituloId: avisoExcluir.tituloId,
+          parcelaId: avisoExcluir.parcelaId,
+        });
+        toast.success("Parcela excluída.");
+      }
       setAvisoExcluir(null);
       await utils.financeiroV2.titulosList.invalidate();
     } catch (erro) {
       const falha = erro as { message?: string };
-      toast.error(falha.message?.trim() || "Não foi possível excluir a parcela.");
+      toast.error(falha.message?.trim() || falhaPadrao);
     }
   };
 
@@ -502,7 +573,7 @@ export default function ContasAReceberPage() {
   }, [pagina, recorte.pagina]);
 
   const loading = listQuery.isLoading || detalheLoading || (listQuery.isSuccess && detalhes === null && !detalheErro);
-  const avisoLista = textoAvisoLista(pesquisa, filtroVencimento);
+  const avisoLista = textoAvisoLista(pesquisa, filtroVencimento, situacao);
   const erro = listQuery.error?.message ?? detalheErro;
   const textoTotalPeriodo = erro || loading ? "—" : formatarValorOficial(somarValoresLinhas(linhas));
   const resumoDaLinha = (linha: LinhaContasAReceber) => textoResumoSecundarioReceber(
@@ -516,11 +587,7 @@ export default function ContasAReceberPage() {
         pullDistance={state.pullDistance}
         isRefreshing={state.isRefreshing}
       />
-      <div
-        ref={containerRef}
-        className="overflow-y-auto"
-        style={{ maxHeight: "calc(100vh - 200px)" }}
-      >
+      <div ref={containerRef}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h1 style={{ fontFamily: "'Inter', sans-serif", fontSize: "24px", fontWeight: 600, color: "#172033" }}>
             Contas a Receber
@@ -686,6 +753,21 @@ export default function ContasAReceberPage() {
               ))}
             </FormSelect>
           </div>
+          <div className="w-[160px] min-w-[140px]">
+            <FormSelect
+              variant="light"
+              value={situacao || FILTRO_ATIVOS}
+              onChange={definirSituacao}
+              placeholder="Situação"
+              triggerClassName="h-11 min-h-[44px] text-[14px]"
+            >
+              {opcoesSituacaoContasAReceber().map(opcao => (
+                <SelectItem key={opcao.value} value={opcao.value}>
+                  {opcao.label}
+                </SelectItem>
+              ))}
+            </FormSelect>
+          </div>
           <p className="ml-auto flex items-baseline gap-2" aria-label="Total do período">
             <span className="uppercase text-gray-500" style={estiloCabecalho}>Total do período</span>
             <span className="tabular-nums text-gray-800" style={{ fontFamily: "'Inter', sans-serif", fontSize: "16px", fontWeight: 600 }}>
@@ -738,8 +820,8 @@ export default function ContasAReceberPage() {
                         )}
                         subtitle={resumo || undefined}
                         badge={
-                          <span className="text-[12px] font-medium" style={{ color: corSituacaoLinha(linha) }}>
-                            {rotuloSituacaoLinhaReceber(linha)}
+                          <span className="text-[12px] font-medium" style={{ color: corSituacaoLinha(linha, hojeISO) }}>
+                            {rotuloSituacaoLinhaReceber(linha, hojeISO)}
                           </span>
                         }
                         fields={[
@@ -750,8 +832,15 @@ export default function ContasAReceberPage() {
                         actions={[
                           { icon: "edit", label: "Editar", onClick: () => editarReceita(linha) },
                           { icon: "content_copy", label: "Clonar", onClick: () => { void clonarReceita(linha); } },
-                          { icon: "payments", label: ROTULO_INFORMAR_RECEBIMENTO, onClick: () => informarRecebimento(linha) },
-                          { icon: "delete", label: "Excluir", onClick: () => abrirExclusao(linha), variant: "danger" },
+                          ...(linhaPodeInformarRecebimento(linha)
+                            ? [{ icon: "payments", label: ROTULO_INFORMAR_RECEBIMENTO, onClick: () => informarRecebimento(linha) }]
+                            : []),
+                          ...(!parcelaTemRecebimento(linha)
+                            ? [{ icon: "delete", label: "Excluir", onClick: () => abrirExclusao(linha), variant: "danger" as const }]
+                            : []),
+                          ...(podeExcluirLancamentoDaLinha(linha)
+                            ? [{ icon: "delete_forever", label: ROTULO_EXCLUIR_LANCAMENTO, onClick: () => abrirExclusaoLancamento(linha), variant: "danger" as const }]
+                            : []),
                         ]}
                       />
                       );
@@ -839,8 +928,8 @@ export default function ContasAReceberPage() {
                               {formatarValorOficial(linha.valor)}
                             </td>
                             <td className="px-3 py-2 text-center" style={estiloInfo}>
-                              <span style={{ color: corSituacaoLinha(linha) }}>
-                                {rotuloSituacaoLinhaReceber(linha)}
+                              <span style={{ color: corSituacaoLinha(linha, hojeISO) }}>
+                                {rotuloSituacaoLinhaReceber(linha, hojeISO)}
                               </span>
                             </td>
                             <td className="px-3 py-2 text-center">
@@ -849,10 +938,14 @@ export default function ContasAReceberPage() {
                             <td className="px-3 py-2 text-center">
                               <AcoesReceber
                                 resumo={linha.descricao}
+                                podeReceber={linhaPodeInformarRecebimento(linha)}
+                                podeExcluir={!parcelaTemRecebimento(linha)}
+                                podeExcluirLancamento={podeExcluirLancamentoDaLinha(linha)}
                                 onEditar={() => editarReceita(linha)}
                                 onClonar={() => { void clonarReceita(linha); }}
                                 onReceber={() => informarRecebimento(linha)}
                                 onExcluir={() => abrirExclusao(linha)}
+                                onExcluirLancamento={() => abrirExclusaoLancamento(linha)}
                               />
                             </td>
                           </tr>
@@ -883,8 +976,8 @@ export default function ContasAReceberPage() {
       </div>
       <ParcelaReceberAvisos
         aviso={avisoExcluir}
-        enviando={excluirParcela.isPending}
-        onFechar={() => { if (!excluirParcela.isPending) setAvisoExcluir(null); }}
+        enviando={excluirParcela.isPending || excluirLancamento.isPending}
+        onFechar={() => { if (!excluirParcela.isPending && !excluirLancamento.isPending) setAvisoExcluir(null); }}
         onConfirmar={() => { void confirmarExclusao(); }}
       />
     </AppLayout>
@@ -950,16 +1043,24 @@ function ClipeAnexos({ arquivos }: { arquivos: AnexoVisivelNaLinha[] }) {
 
 function AcoesReceber({
   resumo,
+  podeReceber,
+  podeExcluir,
+  podeExcluirLancamento,
   onEditar,
   onClonar,
   onReceber,
   onExcluir,
+  onExcluirLancamento,
 }: {
   resumo: string;
+  podeReceber: boolean;
+  podeExcluir: boolean;
+  podeExcluirLancamento: boolean;
   onEditar: () => void;
   onClonar: () => void;
   onReceber: () => void;
   onExcluir: () => void;
+  onExcluirLancamento: () => void;
 }) {
   const nome = resumo.trim() || "lançamento";
   const item = "text-[12px] cursor-pointer gap-2 text-[#586168] focus:text-white data-[highlighted]:text-white";
@@ -988,17 +1089,30 @@ function AcoesReceber({
           <CloneActionIcon size={16} style={{ color: "currentColor" }} />
           Clonar
         </DropdownMenuItem>
-        <DropdownMenuItem className={item} onClick={evento => parar(evento, onReceber)}>
-          <RecebimentoActionIcon size={16} style={{ color: "currentColor" }} />
-          {ROTULO_INFORMAR_RECEBIMENTO}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className="text-[12px] cursor-pointer gap-2 text-[#DC2626] focus:text-white data-[highlighted]:text-white"
-          onClick={evento => parar(evento, onExcluir)}
-        >
-          <DeleteActionIcon size={16} style={{ color: "currentColor" }} />
-          Excluir
-        </DropdownMenuItem>
+        {podeReceber ? (
+          <DropdownMenuItem className={item} onClick={evento => parar(evento, onReceber)}>
+            <RecebimentoActionIcon size={16} style={{ color: "currentColor" }} />
+            {ROTULO_INFORMAR_RECEBIMENTO}
+          </DropdownMenuItem>
+        ) : null}
+        {podeExcluir ? (
+          <DropdownMenuItem
+            className="text-[12px] cursor-pointer gap-2 text-[#DC2626] focus:text-white data-[highlighted]:text-white"
+            onClick={evento => parar(evento, onExcluir)}
+          >
+            <DeleteActionIcon size={16} style={{ color: "currentColor" }} />
+            Excluir
+          </DropdownMenuItem>
+        ) : null}
+        {podeExcluirLancamento ? (
+          <DropdownMenuItem
+            className="text-[12px] cursor-pointer gap-2 text-[#DC2626] focus:text-white data-[highlighted]:text-white"
+            onClick={evento => parar(evento, onExcluirLancamento)}
+          >
+            <DeleteActionIcon size={16} style={{ color: "currentColor" }} />
+            {ROTULO_EXCLUIR_LANCAMENTO}
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

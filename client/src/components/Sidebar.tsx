@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { menuItems, type MenuItem } from "@/lib/data";
-import { deveEsticarPaginaPeloMenu } from "@/lib/sidebarScroll";
 
 const CUSTOM_SIDEBAR_ICONS = new Set([
   "fd_panel_chart",
@@ -464,8 +463,6 @@ interface SidebarProps {
 export default function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
   const collapsed = false;
   const [location] = useLocation();
-  const asideRef = useRef<HTMLElement>(null);
-  const [desktopDonorH, setDesktopDonorH] = useState(0);
 
   // Fecha o menu mobile APENAS quando a rota muda (navegação).
   // IMPORTANTE: depender somente de `location`. Incluir `mobileOpen` aqui
@@ -484,37 +481,6 @@ export default function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
     onMobileCloseRef.current = onMobileClose;
   }, [onMobileClose]);
 
-  useEffect(() => {
-    const aside = asideRef.current;
-    if (!aside) return;
-
-    const updateDonor = () => {
-      if (window.matchMedia("(max-width: 1023px)").matches) {
-        setDesktopDonorH(0);
-        return;
-      }
-      const headerH = document.querySelector("header")?.getBoundingClientRect().height ?? 48;
-      const footerH = document.querySelector("footer")?.getBoundingClientRect().height ?? 35;
-      const leftover = window.innerHeight - headerH - footerH;
-      const nav = aside.querySelector("nav");
-      const label = nav?.previousElementSibling as HTMLElement | null;
-      const contentH = (label?.offsetHeight ?? 0) + (nav?.scrollHeight ?? 0);
-      const openGroups = aside.querySelectorAll("[data-fd-submenu]").length;
-      const shouldGrow = deveEsticarPaginaPeloMenu({ contentH, leftover, openGroups });
-      setDesktopDonorH(shouldGrow ? contentH : 0);
-    };
-
-    updateDonor();
-    const observer = new ResizeObserver(updateDonor);
-    observer.observe(aside);
-    for (const child of Array.from(aside.children)) observer.observe(child);
-    window.addEventListener("resize", updateDonor);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", updateDonor);
-    };
-  }, [location]);
-
   return (
     <>
       {/* Mobile overlay */}
@@ -526,18 +492,12 @@ export default function Sidebar({ mobileOpen, onMobileClose }: SidebarProps) {
         />
       )}
 
-      <div
-        className="hidden w-[220px] shrink-0 self-stretch lg:block"
-        style={desktopDonorH > 0 ? { minHeight: desktopDonorH } : undefined}
-        aria-hidden
-      />
       <aside
-        ref={asideRef}
         className={`
-          flex w-[220px] shrink-0 flex-col
+          flex min-h-0 w-[220px] shrink-0 flex-col max-lg:h-full
           max-lg:fixed max-lg:bottom-0 max-lg:left-0 max-lg:top-[52px] max-lg:z-50
           sm:max-lg:top-[48px]
-          lg:absolute lg:inset-y-0 lg:left-0 lg:z-auto lg:min-h-0 lg:overflow-hidden
+          lg:static lg:z-auto lg:overflow-hidden
           transition-transform duration-200 ease-out
           ${mobileOpen ? "max-lg:translate-x-0 max-lg:pointer-events-auto" : "max-lg:-translate-x-full max-lg:pointer-events-none"}
           lg:translate-x-0 lg:pointer-events-auto

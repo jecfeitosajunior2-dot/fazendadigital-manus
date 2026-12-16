@@ -24,6 +24,7 @@ import {
   MSG_FIN_OVERPAYMENT,
   MSG_FIN_PARCELAS_SOMA,
   MSG_FIN_PESSOAS_MISTURADAS,
+  MSG_FIN_CONTA_OUTRA_FAZENDA,
   MSG_FIN_SALDO_INSUFICIENTE,
   MSG_FIN_TITULO_CANCELADO,
   MSG_FIN_TRANSFERENCIA_MESMA_CONTA,
@@ -190,6 +191,23 @@ describe("financeiroNucleo — Fase 1", () => {
       idempotencyKey: "pag-over",
       alocacoes: [{ parcelaId: parcelas[0]!.id, principalLiquidado: 11000 }],
     })).rejects.toMatchObject({ message: MSG_FIN_OVERPAYMENT });
+  });
+
+  it("recusa pagamento quando a conta é de outra fazenda", async () => {
+    const { svc, contaId, parcelas, store } = await cenarioBase();
+    const conta = store.contas.find(item => item.id === contaId);
+    const titulo = store.titulos.find(item => item.id === parcelas[0]!.tituloId);
+    expect(conta).toBeTruthy();
+    expect(titulo).toBeTruthy();
+    conta!.fazendaId = 12;
+    titulo!.fazendaOrigemId = 11;
+    await expect(svc.criarPagamento(10, {
+      contaId,
+      dataLiquidacao: "2026-03-02",
+      valorMovimentado: 1000,
+      idempotencyKey: "pag-outra-fazenda",
+      alocacoes: [{ parcelaId: parcelas[0]!.id, principalLiquidado: 1000 }],
+    })).rejects.toMatchObject({ message: MSG_FIN_CONTA_OUTRA_FAZENDA });
   });
 
   it("CASO K — misturar pessoas falha", async () => {

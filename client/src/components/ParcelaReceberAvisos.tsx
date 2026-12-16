@@ -20,6 +20,7 @@ export type AvisoExcluirParcela = {
   nome: string;
   data: string | null;
   podeExcluir: boolean;
+  alvo?: "parcela" | "lancamento";
 };
 
 type Props = {
@@ -40,6 +41,7 @@ export default function ParcelaReceberAvisos({ aviso, enviando = false, onFechar
   const atual = aviso ?? ultimo.current;
   const aberto = aviso != null;
   const pode = Boolean(atual?.podeExcluir);
+  const lancamento = atual?.alvo === "lancamento";
   const nome = atual?.nome ?? "lançamento";
   const data = atual?.data ?? null;
   const quando = data ? `de ${data} ` : "";
@@ -56,13 +58,21 @@ export default function ParcelaReceberAvisos({ aviso, enviando = false, onFechar
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2 text-gray-900">
             <span className="material-icons text-[22px] text-red-500">warning</span>
-            {pode ? "Excluir parcela" : "Não é possível excluir a parcela"}
+            {lancamento
+              ? "Excluir lançamento"
+              : pode ? "Excluir parcela" : "Não é possível excluir a parcela"}
           </AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="text-sm text-gray-600">
-              <p>
-                A parcela {quando}de <Nome>{nome}</Nome> {pode ? "será excluída." : "não pode ser excluída."}
-              </p>
+              {lancamento ? (
+                <p>
+                  O lançamento <Nome>{nome}</Nome> será excluído. Essa ação não poderá ser desfeita.
+                </p>
+              ) : (
+                <p>
+                  A parcela {quando}de <Nome>{nome}</Nome> {pode ? "será excluída." : "não pode ser excluída."}
+                </p>
+              )}
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -90,7 +100,7 @@ export default function ParcelaReceberAvisos({ aviso, enviando = false, onFechar
                 className={`${BOTAO_ACAO} disabled:opacity-60`}
                 style={{ minHeight: 44, backgroundColor: "#B91C1C" }}
               >
-                {enviando ? "Aguarde..." : "Excluir"}
+                {enviando ? "Aguarde..." : lancamento ? "Excluir lançamento" : "Excluir"}
               </AlertDialogAction>
             </>
           ) : (

@@ -1269,6 +1269,7 @@ export const financeiroContas = mysqlTable("financeiro_contas", {
   numeroConta: varchar("numero_conta", { length: 30 }),
   saldoAbertura: decimal("saldo_abertura", { precision: 12, scale: 2 }).notNull().default("0.00"),
   dataSaldoAbertura: date("data_saldo_abertura", { mode: "string" }).notNull(),
+  fazendaId: int("fazenda_id"),
   ativa: boolean("ativa").notNull().default(true),
   inativadaEm: timestamp("inativada_em"),
   motivoInativacao: varchar("motivo_inativacao", { length: 255 }),
@@ -1278,6 +1279,7 @@ export const financeiroContas = mysqlTable("financeiro_contas", {
   userIdx: index("financeiro_contas_user_idx").on(table.userId),
   userAtivaIdx: index("financeiro_contas_user_ativa_idx").on(table.userId, table.ativa),
   userTipoIdx: index("financeiro_contas_user_tipo_idx").on(table.userId, table.tipo),
+  fazendaIdx: index("financeiro_contas_fazenda_idx").on(table.fazendaId),
 }));
 
 export const financeiroCategorias = mysqlTable("financeiro_categorias", {
@@ -1433,6 +1435,23 @@ export const financeiroMovimentos = mysqlTable("financeiro_movimentos", {
   transferenciaIdx: index("financeiro_movimentos_transf_idx").on(table.transferenciaId),
   transfDirUq: uniqueIndex("financeiro_movimentos_transf_dir_uq").on(table.transferenciaId, table.direcao),
   pessoaIdx: index("financeiro_movimentos_pessoa_idx").on(table.contrapartePessoaId),
+}));
+
+export const financeiroExtratoBanco = mysqlTable("financeiro_extrato_banco", {
+  id: int("id").primaryKey().autoincrement(),
+  userId: int("user_id").notNull(),
+  contaId: int("conta_id").notNull(),
+  dataMovimento: date("data_movimento", { mode: "string" }).notNull(),
+  direcao: varchar("direcao", { length: 10 }).notNull(),
+  valor: decimal("valor", { precision: 12, scale: 2 }).notNull(),
+  descricao: varchar("descricao", { length: 255 }).notNull(),
+  chave: varchar("chave", { length: 16 }).notNull(),
+  movimentoId: int("movimento_id"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, table => ({
+  chaveUq: uniqueIndex("financeiro_extrato_banco_chave_uq").on(table.userId, table.contaId, table.chave),
+  contaIdx: index("financeiro_extrato_banco_conta_idx").on(table.contaId, table.dataMovimento, table.id),
+  movimentoUq: uniqueIndex("financeiro_extrato_banco_mov_uq").on(table.movimentoId),
 }));
 
 export const financeiroApropriacoes = mysqlTable("financeiro_apropriacoes", {

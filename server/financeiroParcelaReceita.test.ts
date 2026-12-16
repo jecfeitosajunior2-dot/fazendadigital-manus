@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFinanceiroNucleoService } from "./financeiroNucleo";
 import { criarStore } from "./financeiroNucleoMemoria";
-import { MSG_FIN_FAZENDA_INVALIDA, MSG_FIN_PARCELA_COM_RECEBIMENTO, MSG_FIN_TITULO_COM_LIQUIDACAO, MSG_FIN_VALOR_POSITIVO } from "../shared/financeiroNucleo";
+import { FINANCEIRO_ORIGEM_COMPRA_INSUMOS, MSG_FIN_FAZENDA_INVALIDA, MSG_FIN_LANCAMENTO_COM_BAIXA, MSG_FIN_LANCAMENTO_ORIGEM, MSG_FIN_PARCELA_COM_RECEBIMENTO, MSG_FIN_TITULO_COM_LIQUIDACAO, MSG_FIN_TITULO_NAO_ENCONTRADO, MSG_FIN_VALOR_POSITIVO } from "../shared/financeiroNucleo";
 import { toCentavos } from "../shared/financeiroMoeda";
 
 const escopo = { titularUserId: 10, papel: "principal" as const, fazendaIds: [] as number[] };
@@ -83,7 +83,7 @@ describe("atualizar parcela da receita", () => {
       valorParcela: 120,
       vencimento: "2027-03-04",
     })).rejects.toMatchObject({ message: MSG_FIN_PARCELA_COM_RECEBIMENTO });
-    await svc.atualizarParcelaReceita(10, {
+    const nota = await svc.atualizarParcelaReceita(10, {
       tituloId,
       parcelaId: parcelas[2]!.id,
       descricao: "Pedido com nota",
@@ -91,6 +91,8 @@ describe("atualizar parcela da receita", () => {
       valorParcela: 100,
       vencimento: "2027-03-04",
     });
+    expect(nota.parcelaComRecebimento).toBe(true);
+    expect(nota.anexoNoLancamento).toBe(false);
     const depois = await svc.detalheTitulo(10, tituloId, escopo);
     expect(depois.descricao).toBe("Pedido com nota");
     expect(depois.valorOriginal).toBe("300.00");
@@ -113,6 +115,29 @@ describe("atualizar parcela da receita", () => {
       { categoriaId: 9, valor: 15000 },
       { categoriaId: 9, valor: 10000 },
     ]);
+  });
+
+  it("à vista marca o anexo como do lançamento", async () => {
+    const store = criarStore();
+    const svc = createFinanceiroNucleoService(store);
+    const titulo = await svc.criarTitulo(10, {
+      tipo: "receber",
+      pessoaId: 1,
+      descricao: "Venda",
+      dataCompetencia: "2026-12-13",
+      valorOriginal: 1500,
+      fazendaOrigemId: 1,
+      parcelas: [{ numero: 1, vencimento: "2026-12-13", valorOriginal: 1500 }],
+    });
+    const detalhe = await svc.detalheTitulo(10, titulo.id, escopo);
+    const salvo = await svc.atualizarParcelaReceita(10, {
+      tituloId: titulo.id,
+      parcelaId: detalhe.parcelas[0]!.id,
+      descricao: "Venda",
+      valorParcela: 1500,
+      vencimento: "2026-12-13",
+    });
+    expect(salvo.anexoNoLancamento).toBe(true);
   });
 
   it("acompanha as categorias na mesma proporção quando a parcela aumenta", async () => {
@@ -270,6 +295,91 @@ describe("excluir parcela da receita", () => {
     const ficou = await svc.detalheTitulo(10, tituloId, escopo);
     expect(ficou.parcelas).toHaveLength(3);
     expect(toCentavos(ficou.valorOriginal)).toBe(30000);
+  });
+});
+
+describe("excluir lançamento manual sem baixa", () => {
+  it("apaga a receita à vista e a despesa à vista", async () => {
+    const store = criarStore();
+    const svc = createFinanceiroNucleoService(store);
+    const receita = await svc.criarTitulo(10, {
+      tipo: "receber",
+      pessoaId: 1,
+      descricao: "Compra 01",
+      dataCompetencia: "2026-12-16",
+      valorOriginal: 80,
+      fazendaOrigemId: 1,
+      parcelas: [{ numero: 1, vencimento: "2027-01-15", valorOriginal: 80 }],
+    });
+    const despesa = await svc.criarTitulo(10, {
+      tipo: "pagar",
+      pessoaId: 1,
+      descricao: "Ração",
+      dataCompetencia: "2026-12-16",
+      valorOriginal: 40,
+      fazendaOrigemId: 1,
+      parcelas: [{ numero: 1, vencimento: "2027-01-20", valorOriginal: 40 }],
+    });
+    await svc.excluirLancamentoReceita(10, { tituloId: receita.id });
+    await svc.excluirLancamentoReceita(10, { tituloId: despesa.id });
+    await expect(svc.detalheTitulo(10, receita.id, escopo)).rejects.toMatchObject({ message: MSG_FIN_TITULO_NAO_ENCONTRADO });
+    await expect(svc.detalheTitulo(10, despesa.id, escopo)).rejects.toMatchObject({ message: MSG_FIN_TITULO_NAO_ENCONTRADO });
+    expect(store.titulos.some(item => item.id === receita.id || item.id === despesa.id)).toBe(false);
+    expect(store.parcelas.some(item => item.tituloId === receita.id || item.tituloId === despesa.id)).toBe(false);
+  });
+
+  it("recusa compra e recusa quando ainda há baixa", async () => {
+    const store = criarStore();
+    const svc = createFinanceiroNucleoService(store);
+    const compra = await svc.criarTitulo(10, {
+      tipo: "pagar",
+      pessoaId: 1,
+      descricao: "Insumo",
+      dataCompetencia: "2026-12-16",
+      valorOriginal: 50,
+      fazendaOrigemId: 1,
+      origemTipo: FINANCEIRO_ORIGEM_COMPRA_INSUMOS,
+      origemId: 9,
+      origemItemChave: "principal",
+      parcelas: [{ numero: 1, vencimento: "2027-01-15", valorOriginal: 50 }],
+    });
+    await expect(svc.excluirLancamentoReceita(10, { tituloId: compra.id }))
+      .rejects.toMatchObject({ message: MSG_FIN_LANCAMENTO_ORIGEM });
+    const receita = await svc.criarTitulo(10, {
+      tipo: "receber",
+      pessoaId: 1,
+      descricao: "Pedido",
+      dataCompetencia: "2026-12-16",
+      valorOriginal: 100,
+      fazendaOrigemId: 1,
+      parcelas: [{ numero: 1, vencimento: "2027-01-15", valorOriginal: 100 }],
+    });
+    const detalhe = await svc.detalheTitulo(10, receita.id, escopo);
+    const conta = await svc.criarContaFinanceira(10, {
+      nome: "Caixa",
+      tipo: "caixa",
+      saldoAbertura: 500,
+      dataSaldoAbertura: "2026-01-01",
+    });
+    const baixa = await svc.criarRecebimento(10, {
+      contaId: conta.id,
+      dataLiquidacao: "2027-01-16",
+      valorMovimentado: 100,
+      idempotencyKey: "rec-excluir",
+      alocacoes: [{ parcelaId: detalhe.parcelas[0]!.id, principalLiquidado: 100 }],
+    });
+    await expect(svc.excluirLancamentoReceita(10, { tituloId: receita.id }))
+      .rejects.toMatchObject({ message: MSG_FIN_LANCAMENTO_COM_BAIXA });
+    await svc.estornarLiquidacao(10, {
+      liquidacaoId: baixa.id,
+      idempotencyKey: "est-excluir",
+      dataLiquidacao: "2027-01-17",
+    });
+    await svc.excluirLancamentoReceita(10, { tituloId: receita.id });
+    expect(store.titulos.some(item => item.id === receita.id)).toBe(false);
+    expect(store.liquidacoes).toHaveLength(0);
+    expect(store.movimentos).toHaveLength(0);
+    expect(store.alocacoes).toHaveLength(0);
   });
 });
 

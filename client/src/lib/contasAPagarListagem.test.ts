@@ -46,6 +46,7 @@ import {
   rotuloParcela,
   textoListagemOrigemVendaAnimais,
   rotuloSituacaoLinha,
+  rotuloSituacaoParcela,
   rotuloSituacaoTitulo,
   vencimentoOuSaldoADefinir,
   type TituloV2DetalheOficial,
@@ -232,7 +233,7 @@ describe("contasAPagarListagem — dados oficiais do V2", () => {
     expect(vencidas.map(l => l.parcelaId)).toEqual([21]);
     expect(vencidas[0]?.situacao).toBe("parcial");
     expect(vencidas[0]?.saldoAberto).toBe(50);
-    expect(linhas.map(l => rotuloSituacaoLinha(l))).toEqual(["Parcial", "Em aberto"]);
+    expect(linhas.map(l => rotuloSituacaoLinha(l, HOJE))).toEqual(["Parcial", "Em aberto"]);
     expect(linhas.map(l => l.principalLiquidado)).toEqual([100, 0]);
   });
 
@@ -245,11 +246,21 @@ describe("contasAPagarListagem — dados oficiais do V2", () => {
         parcela(3, 3, "2027-01-01", "50.00", 0, true),
       ],
     });
-    expect(linhasDaListagemAPagar([detalhe]).map(l => rotuloSituacaoLinha(l))).toEqual([
+    expect(linhasDaListagemAPagar([detalhe]).map(l => rotuloSituacaoLinha(l, HOJE))).toEqual([
       "Em aberto",
       "Parcial",
       "Quitada",
     ]);
+  });
+
+  it("parcela em aberto com vencimento passado mostra Vencida", () => {
+    const detalhe = titulo({
+      situacao: "vencido",
+      parcelas: [parcela(2, 1, "2026-10-01", "40.00", 40)],
+    });
+    const [linha] = linhasDaListagemAPagar([detalhe]);
+    expect(rotuloSituacaoLinha(linha!, HOJE)).toBe("Vencida");
+    expect(rotuloSituacaoParcela(detalhe.parcelas[0]!, detalhe, HOJE)).toBe("Vencida");
   });
 
   it("não mistura título a receber na listagem de pagar", () => {
@@ -343,9 +354,9 @@ describe("contasAPagarListagem — filtros e isolamento", () => {
     expect(opcoesSituacaoContasAPagar()).toEqual([
       { value: FILTRO_ATIVOS, label: "Ativas" },
       { value: "em_aberto", label: "Em aberto" },
-      { value: "parcial", label: "Parcialmente pagas" },
+      { value: "parcial", label: "Parcial" },
       { value: FILTRO_VENCIDAS, label: "Vencidas" },
-      { value: "liquidado", label: "Pagas" },
+      { value: "liquidado", label: "Quitadas" },
       { value: FILTRO_CANCELADO, label: "Canceladas" },
     ]);
   });
@@ -514,7 +525,12 @@ describe("contasAPagarListagem — tela, rota e compatibilidade", () => {
     expect(menu).toContain(FINANCEIRO_CONTAS_A_PAGAR_PATH);
     expect(menu).not.toContain('path: "/financeiro/visao-geral"');
     expect(app).toContain("ContasAPagarPage");
+    expect(app).toContain("ContasAPagarNovaPage");
     expect(app).toContain("ContasAPagarDetalhePage");
+    expect(app.indexOf("path={FINANCEIRO_CONTAS_A_PAGAR_NOVA_PATH}")).toBeGreaterThan(-1);
+    expect(app.indexOf("path={FINANCEIRO_CONTAS_A_PAGAR_NOVA_PATH}")).toBeLessThan(
+      app.indexOf('path={`${FINANCEIRO_CONTAS_A_PAGAR_PATH}/:id`}'),
+    );
     expect(app).toContain("FINANCEIRO_CONTAS_A_PAGAR_PATH");
     expect(app).toContain('path="/financeiro/visao-geral"');
     expect(app).not.toContain("FinanceiroVisaoGeralPage");
@@ -526,7 +542,8 @@ describe("contasAPagarListagem — tela, rota e compatibilidade", () => {
     expect(page).not.toContain("trpc.financeiro.");
     expect(page).not.toContain("listMovimentacoes");
     expect(page).not.toContain("liquidacaoPagar");
-    expect(page).toContain("titulosCreateManual");
+    expect(page).toContain("caminhoNovaDespesa");
+    expect(page).not.toContain("titulosCreateManual");
     expect(page).not.toContain("titulosDefinirParcelas");
     expect(page).not.toContain("titulosApropriar");
     expect(page).toContain("Nova despesa");
@@ -534,11 +551,38 @@ describe("contasAPagarListagem — tela, rota e compatibilidade", () => {
     expect(page).toContain("rotuloSituacaoLinha");
     expect(page).toContain("TEXTO_A_DEFINIR");
     expect(page).toContain("contasAPagarDetalhePath");
-    expect(page).toContain("abrirDetalhe");
+    expect(page).toContain("abrirLeitura");
     expect(page).not.toContain("somenteVencidas");
     expect(page).toContain("Pesquisar");
-    expect(page).toContain("Todas as datas");
-    expect(page).toContain("Sem vencimento definido");
+    expect(page).toContain("Todo o período");
+    expect(page).toContain("Este mês");
+    expect(page).toContain("Este ano");
+    expect(page).toContain("Período personalizado");
+    expect(page).toContain("textoResumoSecundarioReceber");
+    expect(page).toContain("contasAPagarParcelaPath");
+    expect(page).toContain('label: "Pagamento"');
+    expect(page.split("<col ").length - 1).toBe(7);
+    expect(page).toContain('width: "28%"');
+    expect(page).not.toContain('width: "40%"');
+    expect(page).not.toContain("Todos os fornecedores");
+    expect(page).not.toContain("Todas as origens");
+    expect(page).not.toContain("FILTRO_SEM_FAZENDA");
+    expect(page).not.toContain("Saldo em aberto");
+    expect(page).toContain('label: "Ações"');
+    expect(page).toContain("ROTULO_REGISTRAR_PAGAMENTO");
+    expect(page).toContain("Editar");
+    expect(page).toContain("Clonar");
+    expect(page).toContain("Excluir");
+    expect(page).toContain("parcelaTemRecebimento");
+    expect(page).toContain("titulosExcluirParcelaReceita");
+    expect(page).toContain("titulosExcluirLancamentoReceita");
+    expect(page).toContain("ROTULO_EXCLUIR_LANCAMENTO");
+    expect(page).toContain("parcelaUnicaApagaLancamento");
+    expect(page).toContain("podePagar={acoesDaLinha(linha).podePagar}");
+    expect(page).toContain("sr-only\">Anexo");
+    expect(page).toContain("titulosComplementoReceita");
+    expect(page).toContain("anexosVisiveisNaLinha");
+    expect(page).toContain("ClipeAnexos");
     expect(page).toContain("chevron_left");
     expect(page).not.toContain("derivarSituacaoTitulo");
   });
@@ -568,8 +612,16 @@ describe("contasAPagarListagem — tela, rota e compatibilidade", () => {
       "/financeiro/contas-a-pagar?situacao=vencido&mes=2026-10",
     );
     expect(contasAPagarVoltarPath("situacao=cancelado&fornecedor=18", HOJE)).toBe(
-      "/financeiro/contas-a-pagar?situacao=cancelado&fornecedor=18&mes=2026-10",
+      "/financeiro/contas-a-pagar?situacao=cancelado&fornecedor=18&mes=todas",
     );
+    expect(contasAPagarVoltarPath("?venc=2027-01&fazenda=4&q=compra", HOJE)).toBe(
+      "/financeiro/contas-a-pagar?fazenda=4&situacao=ativos&q=compra&venc=2027-01",
+    );
+    expect(contasAPagarVoltarPath("situacao=ativos&mes=todas&origem=pagar", HOJE)).toBe(
+      "/financeiro/contas-a-pagar?situacao=ativos&mes=todas",
+    );
+    expect(filtrosContasAPagarDaQuery("origem=pagar&mes=todas", HOJE).origemTipo).toBe("");
+    expect(filtrosContasAPagarDaQuery("origem=compra_insumos&mes=todas", HOJE).origemTipo).toBe("compra_insumos");
     expect(filtrosContasAPagarDaQuery(`mes=${PERIODO_TODAS}`, HOJE).periodo).toEqual({ tipo: "todas" });
     expect(filtrosContasAPagarDaQuery(`mes=${PERIODO_SEM_VENCIMENTO}`, HOJE).periodo).toEqual({
       tipo: "sem_vencimento",

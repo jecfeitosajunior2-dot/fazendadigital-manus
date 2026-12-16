@@ -8,6 +8,9 @@ import { dinheiroPositivo, fromCentavos, toCentavos } from "@shared/financeiroMo
 import {
   MSG_FIN_CONTA_INATIVA,
   MSG_FIN_CONTA_NAO_ENCONTRADA,
+  MSG_FIN_CONTA_OUTRA_FAZENDA,
+  contaDaMesmaFazenda,
+  fazendaIdNormalizado,
   MSG_FIN_DATA_ANTES_ABERTURA,
   MSG_FIN_ESCOPO,
   MSG_FIN_FORMULA_CAIXA,
@@ -37,6 +40,7 @@ import { tituloEstaCancelado, type ParcelaV2Oficial, type TituloV2DetalheOficial
 
 export const ROTULO_REGISTRAR_RECEBIMENTO = "Registrar recebimento";
 export const ROTULO_INFORMAR_RECEBIMENTO = "Informar recebimento";
+export const ROTULO_CONFIRMAR_RECEBIMENTO = "Confirmar recebimento";
 
 export function parcelaPedidaNaQuery(search: string): number | null {
   const bruto = search.startsWith("?") ? search.slice(1) : search;
@@ -74,6 +78,7 @@ export type RascunhoRecebimentoParcela = {
   valor: string;
   contaId: string;
   dataLiquidacao: string;
+  formaId: string;
 };
 
 export type ErrosRecebimentoParcela = Partial<Record<
@@ -136,6 +141,16 @@ export function contasAtivasParaRecebimento(
   return contasVisiveisParaUsuario(contas, userId).filter(conta => conta.ativa);
 }
 
+/** Só as contas ativas da fazenda do lançamento. Conta de outra fazenda fica de fora. */
+export function contasParaRecebimentoDaFazenda(
+  contas: readonly ContaFinanceiraV2Oficial[],
+  userId: number | null | undefined,
+  fazendaId: number | null | undefined,
+): ContaFinanceiraV2Oficial[] {
+  return contasAtivasParaRecebimento(contas, userId)
+    .filter(conta => contaDaMesmaFazenda(conta.fazendaId, fazendaId));
+}
+
 export function podeRegistrarRecebimentoParcela(input: {
   titulo: Pick<TituloV2DetalheOficial, "tipo" | "estado" | "userId" | "parcelas">;
   parcela: Pick<ParcelaV2Oficial, "id" | "quitada" | "saldoPrincipal"> | null | undefined;
@@ -173,12 +188,14 @@ export function rascunhoInicialRecebimento(input: {
   parcela: Pick<ParcelaV2Oficial, "id" | "saldoPrincipal">;
   dataLiquidacao: string;
   contaId?: number | null;
+  formaId?: string | null;
 }): RascunhoRecebimentoParcela {
   return {
     parcelaId: input.parcela.id,
     valor: formatarValorDigitadoRecebimento(input.parcela.saldoPrincipal),
     contaId: input.contaId != null ? String(input.contaId) : "",
     dataLiquidacao: input.dataLiquidacao,
+    formaId: input.formaId?.trim() || "",
   };
 }
 
@@ -196,11 +213,12 @@ export function assinaturaPayloadRecebimento(payload: Omit<PayloadLiquidacaoRece
     toCentavos(payload.valorMovimentado),
     aloc?.parcelaId ?? "",
     toCentavos(aloc?.principalLiquidado ?? 0),
+    payload.formaPagamento ?? "",
   ].join("|");
 }
 
 export function validarRecebimentoParcela(input: {
-  titulo: Pick<TituloV2DetalheOficial, "id" | "userId" | "tipo" | "estado" | "parcelas">;
+  titulo: Pick<TituloV2DetalheOficial, "id" | "userId" | "tipo" | "estado" | "parcelas" | "fazendaOrigemId">;
   parcela: Pick<ParcelaV2Oficial, "id" | "quitada" | "saldoPrincipal">;
   contas: readonly ContaFinanceiraV2Oficial[];
   userId: number | null | undefined;
@@ -239,6 +257,12 @@ export function validarRecebimentoParcela(input: {
     if (!conta) erros.contaId = MSG_FIN_CONTA_NAO_ENCONTRADA;
     else if (typeof input.userId === "number" && conta.userId !== input.userId) erros.contaId = MSG_FIN_ESCOPO;
     else if (!conta.ativa) erros.contaId = MSG_FIN_CONTA_INATIVA;
+    else if (
+      fazendaIdNormalizado(conta.fazendaId) != null
+      && !contaDaMesmaFazenda(conta.fazendaId, input.titulo.fazendaOrigemId)
+    ) {
+      erros.contaId = MSG_FIN_CONTA_OUTRA_FAZENDA;
+    }
   }
 
   const data = input.rascunho.dataLiquidacao.trim();
@@ -255,7 +279,7 @@ export function validarRecebimentoParcela(input: {
     contaId,
     dataLiquidacao: data,
     valorMovimentado: valor.valor,
-    formaPagamento: null,
+    formaPagamento: formaRecebimentoDoRascunho(input.rascunho.formaId),
     referencia: null,
     observacoes: null,
     alocacoes: [{ parcelaId: input.parcela.id, principalLiquidado: valor.valor }],
@@ -322,7 +346,16 @@ export function rascunhoDeIntencaoRecebimento(intencao: IntencaoRecebimentoV2): 
     valor: formatarValorDigitadoRecebimento(intencao.payload.valorMovimentado),
     contaId: String(intencao.payload.contaId),
     dataLiquidacao: intencao.payload.dataLiquidacao,
+    formaId: intencao.payload.formaPagamento?.trim() || "",
   };
+}
+
+function formaRecebimentoDoRascunho(formaId: string | undefined): string | null {
+  const forma = formaId?.trim() ?? "";
+  if (forma === "pix" || forma === "boleto" || forma === "transferencia" || forma === "dinheiro" || forma === "cheque" || forma === "cartao") {
+    return forma;
+  }
+  return null;
 }
 
 export function chaveArmazenamentoRecebimentoPendente(userId: number, tituloId: number): string {

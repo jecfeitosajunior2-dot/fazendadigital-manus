@@ -137,6 +137,13 @@ export function rotuloSituacaoEventoPagamento(
   return "Pagamento";
 }
 
+/** Na parcela só entra o pagamento que ainda vale. Estorno fica fora dessa tela. */
+export function pagamentosVisiveisNaParcela<T extends Pick<EventoHistoricoPagamentoOficial, "tipo" | "estornadaPorLiquidacaoId">>(
+  eventos: readonly T[],
+): T[] {
+  return eventos.filter(evento => rotuloSituacaoEventoPagamento(evento) === "Pagamento");
+}
+
 export function liquidacaoAbrangeOutrosTitulos(
   evento: Pick<EventoHistoricoPagamentoOficial, "valorMovimentado" | "valorAlocadoNesteTitulo">,
 ): boolean {

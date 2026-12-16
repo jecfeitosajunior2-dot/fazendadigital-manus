@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { useLocation, useParams, useSearch } from "wouter";
 import { Paperclip, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/_core/hooks/useAuth";
 import AppLayout from "@/components/AppLayout";
 import { FD_PRIMARY, FormDatePicker, FormInput, FormSelect, formControlFlatCls } from "@/components/FormFields";
 import { SelectItem } from "@/components/ui/select";
-import { formatDateBR, formatDateInputLocal } from "@/lib/date-utils";
+import { formatDateInputLocal } from "@/lib/date-utils";
 import { cn, formatCurrencyBrl } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
-import { MSG_FIN_PARCELA_COM_RECEBIMENTO, MSG_FIN_VALOR_POSITIVO } from "@shared/financeiroNucleo";
+import { MSG_FIN_VALOR_POSITIVO } from "@shared/financeiroNucleo";
 import {
   FORMAS_RECEITA,
   MAX_ANEXOS_RECEITA,
@@ -19,19 +20,21 @@ import {
 import {
   contasAReceberFichaPath,
   contasAReceberLancamentoPath,
-  contasAReceberParcelaPath,
   contasAReceberVoltarPath,
   idTituloContasAReceber,
   type TituloV2DetalheOficial,
 } from "@/lib/contasAReceberListagem";
 import {
+  FINANCEIRO_CONTAS_A_PAGAR_PATH,
+  contasAPagarFichaPath,
+  contasAPagarLancamentoPath,
+  contasAPagarVoltarPath,
+} from "@/lib/contasAPagarListagem";
+import {
   MSG_NAO_E_CONTA_A_RECEBER,
-  MSG_NENHUM_RECEBIMENTO_REGISTRADO,
   MSG_TITULO_NAO_ENCONTRADO,
-  rotuloSituacaoEventoRecebimento,
   rotuloSituacaoParcelaReceber,
 } from "@/lib/contasAReceberDetalhe";
-import type { EventoHistoricoPagamentoOficial } from "@/lib/contasAPagarDetalhe";
 import {
   MSG_PARCELA_ATUALIZADA,
   MSG_PARCELA_FORA_DO_TITULO,
@@ -49,6 +52,51 @@ import {
   type CentroReceitaOpcao,
 } from "@/lib/contasAReceberReceita";
 import { Campo, CampoBusca, CampoValor } from "./ContasAReceberNovaPage";
+import { DialogRecebimentoParcela } from "./ContasAReceberDetalhePage";
+import type { ContaFinanceiraV2Oficial } from "@/lib/contasFinanceirasV2";
+import { DialogPagamentoParcela } from "./ContasAPagarDetalhePage";
+import {
+  MSG_PAGAMENTO_REGISTRADO,
+  MSG_PAGAMENTO_RESULTADO_DESCONHECIDO,
+  MSG_PAGAMENTO_RETRY_MESMA_CHAVE,
+  apagarPagamentoPendente,
+  contasParaPagamentoDaFazenda,
+  gravarPagamentoPendente,
+  mensagemBloqueioPagamento,
+  mensagemErroPagamento,
+  montarIntencaoPagamento,
+  novaChaveIdempotenciaPagamento,
+  pagamentoRecusaDefinitiva,
+  podeRegistrarPagamentoParcela,
+  rascunhoInicialPagamento,
+  validarPagamentoParcela,
+  type ErrosPagamentoParcela,
+  type IntencaoPagamentoV2,
+  type RascunhoPagamentoParcela,
+} from "@/lib/contasAPagarPagamento";
+import {
+  MSG_RECEBIMENTO_PENDENTE_RECUPERADA,
+  MSG_RECEBIMENTO_REGISTRADO,
+  MSG_RECEBIMENTO_RESULTADO_DESCONHECIDO,
+  MSG_RECEBIMENTO_RETRY_MESMA_CHAVE,
+  ROTULO_CONFIRMAR_RECEBIMENTO,
+  apagarRecebimentoPendente,
+  contasParaRecebimentoDaFazenda,
+  gravarRecebimentoPendente,
+  lerRecebimentoPendente,
+  mensagemBloqueioRecebimento,
+  mensagemErroRecebimento,
+  montarIntencaoRecebimento,
+  novaChaveIdempotenciaRecebimento,
+  podeRegistrarRecebimentoParcela,
+  rascunhoDeIntencaoRecebimento,
+  rascunhoInicialRecebimento,
+  recebimentoRecusaDefinitiva,
+  validarRecebimentoParcela,
+  type ErrosRecebimentoParcela,
+  type IntencaoRecebimentoV2,
+  type RascunhoRecebimentoParcela,
+} from "@/lib/contasAReceberRecebimento";
 
 type ApropriacaoLinha = {
   categoriaId?: number | null;
@@ -80,28 +128,42 @@ function apropriacoesDoTitulo(titulo: TituloV2DetalheOficial): ApropriacaoLinha[
   return extra.apropriacoes ?? [];
 }
 
+function lerArquivoEscolhido(evento: ChangeEvent<HTMLInputElement>, aoEscolher: (arquivo: File) => void) {
+  evento.stopPropagation();
+  const input = evento.currentTarget;
+  const arquivo = input.files?.[0] ?? null;
+  try {
+    input.value = "";
+  } catch {
+    // Alguns navegadores recusam limpar o campo no mesmo instante da escolha.
+  }
+  input.blur();
+  if (!arquivo) return;
+  window.setTimeout(() => aoEscolher(arquivo), 0);
+}
+
 export default function ContasAReceberParcelaPage() {
   const params = useParams<{ id: string; parcelaId: string }>();
   const search = useSearch();
-  const [, setLocation] = useLocation();
+  const [pathname, setLocation] = useLocation();
+  const ehPagar = pathname.startsWith(FINANCEIRO_CONTAS_A_PAGAR_PATH);
+  const { user } = useAuth();
   const tituloId = idTituloContasAReceber(params.id);
   const parcelaId = idTituloContasAReceber(params.parcelaId);
   const hojeISO = formatDateInputLocal();
   const consultaVolta = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
   const veioDaFicha = consultaVolta.get("origem") === "ficha";
+  const veioParaReceber = consultaVolta.get("origem") === "receber";
+  const veioParaPagar = ehPagar && consultaVolta.get("origem") === "pagar";
   const modoEditar = consultaVolta.get("editar") === "1";
   consultaVolta.delete("origem");
+  const fichaPath = ehPagar ? contasAPagarFichaPath : contasAReceberFichaPath;
+  const lancamentoPath = ehPagar ? contasAPagarLancamentoPath : contasAReceberLancamentoPath;
+  const voltarLista = ehPagar ? contasAPagarVoltarPath : contasAReceberVoltarPath;
   const voltarPara = veioDaFicha && tituloId != null
-    ? contasAReceberFichaPath(tituloId, consultaVolta.toString())
-    : contasAReceberVoltarPath(search, hojeISO);
+    ? fichaPath(tituloId, consultaVolta.toString())
+    : voltarLista(search, hojeISO);
   const voltar = () => setLocation(voltarPara);
-  const irParaLeitura = () => {
-    if (tituloId == null || parcelaId == null) {
-      voltar();
-      return;
-    }
-    setLocation(contasAReceberParcelaPath(tituloId, parcelaId, search));
-  };
   const utils = trpc.useUtils();
   const [valor, setValor] = useState("");
   const [vencimento, setVencimento] = useState("");
@@ -113,8 +175,27 @@ export default function ContasAReceberParcelaPage() {
   const [erroValor, setErroValor] = useState("");
   const [erroGeral, setErroGeral] = useState("");
   const [aba, setAba] = useState<"observacoes" | "anexo">("observacoes");
+  const [recebimentoAberto, setRecebimentoAberto] = useState(false);
+  const [rascunhoRecebimento, setRascunhoRecebimento] = useState<RascunhoRecebimentoParcela | null>(null);
+  const [errosRecebimento, setErrosRecebimento] = useState<ErrosRecebimentoParcela>({});
+  const [chaveRecebimento, setChaveRecebimento] = useState("");
+  const [intencaoRecebimento, setIntencaoRecebimento] = useState<IntencaoRecebimentoV2 | null>(null);
+  const [resultadoDesconhecido, setResultadoDesconhecido] = useState(false);
+  const [bloqueioRecebimento, setBloqueioRecebimento] = useState(false);
+  const [avisoRecebimento, setAvisoRecebimento] = useState("");
+  const [pagamentoAberto, setPagamentoAberto] = useState(false);
+  const [rascunhoPagamento, setRascunhoPagamento] = useState<RascunhoPagamentoParcela | null>(null);
+  const [errosPagamento, setErrosPagamento] = useState<ErrosPagamentoParcela>({});
+  const [chavePagamento, setChavePagamento] = useState("");
+  const [intencaoPagamento, setIntencaoPagamento] = useState<IntencaoPagamentoV2 | null>(null);
+  const [resultadoDesconhecidoPagamento, setResultadoDesconhecidoPagamento] = useState(false);
+  const [bloqueioPagamento, setBloqueioPagamento] = useState(false);
+  const [avisoPagamento, setAvisoPagamento] = useState("");
   const hidratou = useRef(false);
-
+  const preparouRecebimento = useRef(false);
+  const enviandoRecebimentoRef = useRef(false);
+  const preparouPagamento = useRef(false);
+  const enviandoPagamentoRef = useRef(false);
   const consulta = trpc.financeiroV2.titulosGet.useQuery(
     { id: tituloId ?? 0 },
     { enabled: tituloId != null },
@@ -126,10 +207,6 @@ export default function ContasAReceberParcelaPage() {
   const categoriasQuery = trpc.financeiroV2.categoriasList.useQuery();
   const centrosQuery = trpc.financeiroV2.centrosList.useQuery();
   const contasQuery = trpc.financeiroV2.contasList.useQuery();
-  const historicoQuery = trpc.financeiroV2.tituloHistoricoPagamentos.useQuery(
-    { tituloId: tituloId ?? 0 },
-    { enabled: tituloId != null },
-  );
   const fazendasQuery = trpc.fazendas.list.useQuery();
   const guardarAnexo = trpc.financeiroV2.receitaAnexoGuardar.useMutation();
   const titulo = consulta.data as TituloV2DetalheOficial | undefined;
@@ -147,7 +224,8 @@ export default function ContasAReceberParcelaPage() {
     const complemento = complementoQuery.data;
     setForma(complemento?.formaPagamento || "nenhuma");
     setContaId(complemento?.contaRecebimentoId ? String(complemento.contaRecebimentoId) : "nenhuma");
-    const gravados = (complemento?.anexosParcela ?? []).map(anexo => ({
+    const fonte = titulo.parcelas.length > 1 ? (complemento?.anexosParcela ?? []) : (complemento?.anexos ?? []);
+    const gravados = fonte.map(anexo => ({
       chave: String(anexo.id),
       nome: anexo.nomeOriginal,
       storagePath: anexo.storagePath,
@@ -162,6 +240,267 @@ export default function ContasAReceberParcelaPage() {
     ? totalQueAcompanhaParcela(titulo!.valorOriginal, parcela.valorOriginal, valorLido.valor)
     : null;
   const recebida = parcela ? parcelaTemRecebimento(parcela) : false;
+  const receberParcela = trpc.financeiroV2.liquidacaoReceber.useMutation();
+  const pagarParcela = trpc.financeiroV2.liquidacaoPagar.useMutation();
+
+  const contasDoRecebimento = (contasQuery.data ?? []) as ContaFinanceiraV2Oficial[];
+  const contasAtivasRecebimento = (ehPagar ? contasParaPagamentoDaFazenda : contasParaRecebimentoDaFazenda)(
+    contasDoRecebimento,
+    user?.id,
+    titulo?.fazendaOrigemId,
+  );
+  const contaEscolhidaId = contasAtivasRecebimento.some(conta => String(conta.id) === contaId) ? contaId : "";
+
+  const abrirInformarRecebimento = () => {
+    if (!titulo || !parcela) return;
+    const persistido = typeof user?.id === "number"
+      ? lerRecebimentoPendente({ userId: user.id, tituloId: titulo.id })
+      : null;
+    if (persistido && persistido.parcelaId !== parcela.id) {
+      const texto = MSG_RECEBIMENTO_PENDENTE_RECUPERADA;
+      toast.error(texto);
+      setAvisoRecebimento(texto);
+      return;
+    }
+    if (persistido) {
+      setIntencaoRecebimento(persistido);
+      setChaveRecebimento(persistido.chave);
+      setResultadoDesconhecido(true);
+      setRascunhoRecebimento(rascunhoDeIntencaoRecebimento(persistido));
+      setErrosRecebimento({ geral: MSG_RECEBIMENTO_PENDENTE_RECUPERADA });
+      setRecebimentoAberto(true);
+      return;
+    }
+    const pode = podeRegistrarRecebimentoParcela({
+      titulo,
+      parcela,
+      contasAtivas: contasAtivasRecebimento,
+      userId: user?.id,
+      ocupado: bloqueioRecebimento || recebimentoAberto,
+    });
+    if (!pode.ok) {
+      if (veioParaReceber && pode.motivo === "recebida") {
+        voltar();
+        return;
+      }
+      const texto = mensagemBloqueioRecebimento(pode.motivo);
+      toast.error(texto);
+      setAvisoRecebimento(texto);
+      return;
+    }
+    setAvisoRecebimento("");
+    setRascunhoRecebimento(rascunhoInicialRecebimento({
+      parcela,
+      dataLiquidacao: hojeISO,
+      contaId: contasAtivasRecebimento.length === 1 ? contasAtivasRecebimento[0]!.id : null,
+      formaId: complementoQuery.data?.formaPagamento || "",
+    }));
+    const chaveNova = novaChaveIdempotenciaRecebimento();
+    setChaveRecebimento(chaveNova);
+    setIntencaoRecebimento(null);
+    setResultadoDesconhecido(false);
+    setErrosRecebimento({});
+    setRecebimentoAberto(true);
+  };
+
+  useEffect(() => {
+    if (!veioParaReceber || preparouRecebimento.current) return;
+    if (!titulo || !parcela || typeof user?.id !== "number") return;
+    if (complementoQuery.isLoading || contasQuery.isLoading) return;
+    preparouRecebimento.current = true;
+    abrirInformarRecebimento();
+  }, [veioParaReceber, titulo, parcela, user?.id, complementoQuery.isLoading, contasQuery.isLoading]);
+
+  const abrirRegistrarPagamento = () => {
+    if (!titulo || !parcela) return;
+    const pode = podeRegistrarPagamentoParcela({
+      titulo,
+      parcela,
+      contasAtivas: contasAtivasRecebimento,
+      userId: user?.id,
+      ocupado: bloqueioPagamento || pagamentoAberto,
+    });
+    if (!pode.ok) {
+      if (veioParaPagar && pode.motivo === "quitada") {
+        voltar();
+        return;
+      }
+      const texto = mensagemBloqueioPagamento(pode.motivo);
+      toast.error(texto);
+      setAvisoPagamento(texto);
+      return;
+    }
+    setAvisoPagamento("");
+    const formaSalva = complementoQuery.data?.formaPagamento ?? "";
+    setRascunhoPagamento(rascunhoInicialPagamento({
+      parcela,
+      dataLiquidacao: hojeISO,
+      contaId: contasAtivasRecebimento.length === 1 ? contasAtivasRecebimento[0]!.id : null,
+      formaPagamento: FORMAS_RECEITA.some(item => item.id === formaSalva) ? formaSalva : "",
+    }));
+    setChavePagamento(novaChaveIdempotenciaPagamento());
+    setIntencaoPagamento(null);
+    setResultadoDesconhecidoPagamento(false);
+    setErrosPagamento({});
+    setPagamentoAberto(true);
+  };
+
+  useEffect(() => {
+    if (!veioParaPagar || preparouPagamento.current) return;
+    if (!titulo || !parcela || typeof user?.id !== "number") return;
+    if (complementoQuery.isLoading || contasQuery.isLoading) return;
+    preparouPagamento.current = true;
+    abrirRegistrarPagamento();
+  }, [veioParaPagar, titulo, parcela, user?.id, complementoQuery.isLoading, contasQuery.isLoading]);
+
+  const confirmarPagamento = async () => {
+    if (!titulo || !parcela || !rascunhoPagamento) return;
+    if (enviandoPagamentoRef.current || pagarParcela.isPending) return;
+    const validado = validarPagamentoParcela({
+      titulo,
+      parcela,
+      contas: contasAtivasRecebimento,
+      userId: user?.id,
+      rascunho: rascunhoPagamento,
+      idempotencyKey: chavePagamento,
+      ocupado: false,
+      resultadoDesconhecido: resultadoDesconhecidoPagamento,
+      intencao: intencaoPagamento,
+    });
+    if (!validado.ok) {
+      setErrosPagamento(validado.erros);
+      return;
+    }
+    setErrosPagamento({});
+    if (enviandoPagamentoRef.current) return;
+    enviandoPagamentoRef.current = true;
+    setBloqueioPagamento(true);
+    const intencao = montarIntencaoPagamento(titulo.id, validado.payload);
+    setIntencaoPagamento(intencao);
+    setChavePagamento(validado.payload.idempotencyKey);
+    if (typeof user?.id === "number") gravarPagamentoPendente({ userId: user.id, intencao });
+    try {
+      await pagarParcela.mutateAsync(validado.payload);
+      if (typeof user?.id === "number") apagarPagamentoPendente({ userId: user.id, tituloId: titulo.id });
+      toast.success(MSG_PAGAMENTO_REGISTRADO);
+      await Promise.all([
+        utils.financeiroV2.titulosGet.invalidate(),
+        utils.financeiroV2.titulosList.invalidate(),
+        utils.financeiroV2.tituloHistoricoPagamentos.invalidate(),
+        utils.financeiroV2.contasList.invalidate(),
+      ]);
+      if (veioParaPagar) {
+        voltar();
+        return;
+      }
+      setPagamentoAberto(false);
+      setRascunhoPagamento(null);
+      setIntencaoPagamento(null);
+      setResultadoDesconhecidoPagamento(false);
+      setChavePagamento("");
+    } catch (erro) {
+      const codigo = erro && typeof erro === "object" && "data" in erro
+        ? (erro as { data?: { code?: string } }).data?.code
+        : undefined;
+      const mensagem = erro instanceof Error ? erro.message : undefined;
+      await Promise.all([
+        utils.financeiroV2.titulosGet.invalidate(),
+        utils.financeiroV2.tituloHistoricoPagamentos.invalidate(),
+        utils.financeiroV2.contasList.invalidate(),
+      ]);
+      if (!pagamentoRecusaDefinitiva(codigo)) {
+        setResultadoDesconhecidoPagamento(true);
+        if (typeof user?.id === "number") gravarPagamentoPendente({ userId: user.id, intencao });
+        setErrosPagamento({ geral: MSG_PAGAMENTO_RETRY_MESMA_CHAVE });
+        toast.message(MSG_PAGAMENTO_RESULTADO_DESCONHECIDO);
+      } else {
+        if (typeof user?.id === "number") apagarPagamentoPendente({ userId: user.id, tituloId: titulo.id });
+        setResultadoDesconhecidoPagamento(false);
+        setIntencaoPagamento(null);
+        setChavePagamento(novaChaveIdempotenciaPagamento());
+        setErrosPagamento({ geral: mensagemErroPagamento(codigo, mensagem) });
+        toast.error(mensagemErroPagamento(codigo, mensagem));
+      }
+    } finally {
+      enviandoPagamentoRef.current = false;
+      setBloqueioPagamento(false);
+    }
+  };
+
+  const confirmarRecebimento = async () => {
+    if (!titulo || !parcela || !rascunhoRecebimento) return;
+    if (enviandoRecebimentoRef.current || receberParcela.isPending) return;
+    const validado = validarRecebimentoParcela({
+      titulo,
+      parcela,
+      contas: contasAtivasRecebimento,
+      userId: user?.id,
+      rascunho: rascunhoRecebimento,
+      idempotencyKey: chaveRecebimento,
+      ocupado: false,
+      resultadoDesconhecido,
+      intencao: intencaoRecebimento,
+    });
+    if (!validado.ok) {
+      setErrosRecebimento(validado.erros);
+      return;
+    }
+    setErrosRecebimento({});
+    if (enviandoRecebimentoRef.current) return;
+    enviandoRecebimentoRef.current = true;
+    setBloqueioRecebimento(true);
+    const intencao = montarIntencaoRecebimento(titulo.id, validado.payload);
+    setIntencaoRecebimento(intencao);
+    setChaveRecebimento(validado.payload.idempotencyKey);
+    if (typeof user?.id === "number") gravarRecebimentoPendente({ userId: user.id, intencao });
+    try {
+      await receberParcela.mutateAsync(validado.payload);
+      if (typeof user?.id === "number") apagarRecebimentoPendente({ userId: user.id, tituloId: titulo.id });
+      toast.success(MSG_RECEBIMENTO_REGISTRADO);
+      await Promise.all([
+        utils.financeiroV2.titulosGet.invalidate(),
+        utils.financeiroV2.titulosList.invalidate(),
+        utils.financeiroV2.tituloHistoricoPagamentos.invalidate(),
+        utils.financeiroV2.contasList.invalidate(),
+      ]);
+      if (veioParaReceber) {
+        voltar();
+        return;
+      }
+      setRecebimentoAberto(false);
+      setRascunhoRecebimento(null);
+      setIntencaoRecebimento(null);
+      setResultadoDesconhecido(false);
+      setChaveRecebimento("");
+    } catch (erro) {
+      const codigo = erro && typeof erro === "object" && "data" in erro
+        ? (erro as { data?: { code?: string } }).data?.code
+        : undefined;
+      const mensagem = erro instanceof Error ? erro.message : undefined;
+      await Promise.all([
+        utils.financeiroV2.titulosGet.invalidate(),
+        utils.financeiroV2.tituloHistoricoPagamentos.invalidate(),
+        utils.financeiroV2.contasList.invalidate(),
+      ]);
+      if (!recebimentoRecusaDefinitiva(codigo)) {
+        setResultadoDesconhecido(true);
+        if (typeof user?.id === "number") gravarRecebimentoPendente({ userId: user.id, intencao });
+        setErrosRecebimento({ geral: MSG_RECEBIMENTO_RETRY_MESMA_CHAVE });
+        toast.message(MSG_RECEBIMENTO_RESULTADO_DESCONHECIDO);
+      } else {
+        if (typeof user?.id === "number") apagarRecebimentoPendente({ userId: user.id, tituloId: titulo.id });
+        setResultadoDesconhecido(false);
+        setIntencaoRecebimento(null);
+        const chaveNova = novaChaveIdempotenciaRecebimento();
+        setChaveRecebimento(chaveNova);
+        setErrosRecebimento({ geral: mensagemErroRecebimento(codigo, mensagem) });
+        toast.error(mensagemErroRecebimento(codigo, mensagem));
+      }
+    } finally {
+      enviandoRecebimentoRef.current = false;
+      setBloqueioRecebimento(false);
+    }
+  };
 
   const salvarParcela = trpc.financeiroV2.titulosAtualizarParcelaReceita.useMutation({
     onSuccess: async resultado => {
@@ -177,15 +516,14 @@ export default function ContasAReceberParcelaPage() {
         utils.financeiroV2.titulosComplementoReceita.invalidate(),
         utils.financeiroV2.tituloHistoricoPagamentos.invalidate(),
       ]);
-      irParaLeitura();
+      voltar();
     },
     onError: erro => {
       toast.error(mensagemErroDefinirParcelasReceber(erro.data?.code, erro.message));
     },
   });
 
-  const escolherArquivoDaLinha = async (chave: string, lista: FileList | null) => {
-    const arquivo = lista?.[0];
+  const escolherArquivoDaLinha = async (chave: string, arquivo: File | null) => {
     if (!arquivo) return;
     try {
       const dados = await new Promise<string>((resolve, reject) => {
@@ -243,7 +581,6 @@ export default function ContasAReceberParcelaPage() {
     }
     setErroValor("");
     setErroGeral("");
-    const variasParcelas = titulo.parcelas.length > 1;
     salvarParcela.mutate({
       tituloId: titulo.id,
       parcelaId: parcela.id,
@@ -252,14 +589,14 @@ export default function ContasAReceberParcelaPage() {
       valorParcela: valorLido.valor,
       vencimento,
       formaPagamento: forma === "nenhuma" ? null : forma,
-      contaRecebimentoId: contaId === "nenhuma" ? null : Number(contaId),
-      ...(variasParcelas ? {
-        anexos: anexos.filter(anexo => anexo.storagePath).map(anexo => ({
-          nome: anexo.nome,
-          storagePath: anexo.storagePath,
-          tipo: anexo.tipo,
-        })),
-      } : {}),
+      contaRecebimentoId: contaEscolhidaId
+        ? Number(contaEscolhidaId)
+        : contasQuery.isSuccess || contaId === "nenhuma" ? null : Number(contaId),
+      anexos: anexos.filter(anexo => anexo.storagePath).map(anexo => ({
+        nome: anexo.nome,
+        storagePath: anexo.storagePath,
+        tipo: anexo.tipo,
+      })),
     });
   };
 
@@ -288,8 +625,8 @@ export default function ContasAReceberParcelaPage() {
     corpo = <Aviso texto="Preparando formulário..." />;
   } else if (consulta.isError || !titulo) {
     corpo = <Aviso texto={MSG_TITULO_NAO_ENCONTRADO} />;
-  } else if (titulo.tipo !== "receber") {
-    corpo = <Aviso texto={MSG_NAO_E_CONTA_A_RECEBER} />;
+  } else if (ehPagar ? titulo.tipo !== "pagar" : titulo.tipo !== "receber") {
+    corpo = <Aviso texto={ehPagar ? "Este registro não é uma conta a pagar." : MSG_NAO_E_CONTA_A_RECEBER} />;
   } else if (!parcela) {
     corpo = <Aviso texto={MSG_PARCELA_FORA_DO_TITULO} />;
   } else {
@@ -305,10 +642,47 @@ export default function ContasAReceberParcelaPage() {
     const formaId = complementoQuery.data?.formaPagamento || "";
     const formaNome = FORMAS_RECEITA.find(item => item.id === formaId)?.nome || "—";
     const contaNome = contas.find(conta => conta.id === (complementoQuery.data?.contaRecebimentoId ?? -1))?.nome || "—";
-    const situacaoParcela = rotuloSituacaoParcelaReceber(parcela, titulo, hojeISO);
-    const eventosDesta = ((historicoQuery.data?.eventos ?? []) as EventoHistoricoPagamentoOficial[])
-      .filter(evento => (evento.alocacoesDesteTitulo ?? []).some(alocacao => alocacao.parcelaId === parcela.id));
-    if (!modoEditar) {
+    const situacaoReceber = rotuloSituacaoParcelaReceber(parcela, titulo, hojeISO);
+    const situacaoParcela = ehPagar && situacaoReceber === "Recebida" ? "Quitada" : situacaoReceber;
+    if (!modoEditar && veioParaReceber) {
+      corpo = rascunhoRecebimento ? (
+        <DialogRecebimentoParcela
+          embutido
+          aberto
+          titulo={titulo}
+          parcela={parcela}
+          rascunho={rascunhoRecebimento}
+          contasAtivas={contasAtivasRecebimento}
+          erros={errosRecebimento}
+          travado={resultadoDesconhecido}
+          salvando={receberParcela.isPending || bloqueioRecebimento}
+          onFechar={voltar}
+          onChange={setRascunhoRecebimento}
+          onConfirmar={() => { void confirmarRecebimento(); }}
+        />
+      ) : (
+        <Aviso texto={avisoRecebimento || "Preparando o recebimento..."} />
+      );
+    } else if (!modoEditar && veioParaPagar) {
+      corpo = rascunhoPagamento ? (
+        <DialogPagamentoParcela
+          embutido
+          aberto
+          titulo={titulo}
+          parcela={parcela}
+          rascunho={rascunhoPagamento}
+          contasAtivas={contasAtivasRecebimento}
+          erros={errosPagamento}
+          travado={resultadoDesconhecidoPagamento}
+          salvando={pagarParcela.isPending || bloqueioPagamento}
+          onFechar={voltar}
+          onChange={setRascunhoPagamento}
+          onConfirmar={() => { void confirmarPagamento(); }}
+        />
+      ) : (
+        <Aviso texto={avisoPagamento || "Preparando o pagamento..."} />
+      );
+    } else if (!modoEditar) {
       corpo = (
         <PainelLeituraParcela
           numero={parcela.numero}
@@ -326,12 +700,12 @@ export default function ContasAReceberParcelaPage() {
           conta={contaNome}
           situacao={situacaoParcela}
           recebido={dinheiroParcela(parcela.principalLiquidado)}
+          rotuloPessoa={ehPagar ? "Fornecedor" : "Cliente"}
+          rotuloRecebido={ehPagar ? "Valor pago" : "Valor recebido"}
           observacoes={titulo.observacoes ?? ""}
           anexosLancamento={complementoQuery.data?.anexos ?? []}
           anexosParcela={complementoQuery.data?.anexosParcela ?? []}
-          eventos={eventosDesta}
-          historicoCarregando={historicoQuery.isLoading}
-          onVerLancamento={() => setLocation(contasAReceberFichaPath(titulo.id, search))}
+          onVerLancamento={() => setLocation(fichaPath(titulo.id, search))}
         />
       );
     } else corpo = (
@@ -342,7 +716,7 @@ export default function ContasAReceberParcelaPage() {
           </h1>
           <button
             type="button"
-            onClick={() => setLocation(contasAReceberLancamentoPath(titulo.id, parcela.id, search))}
+            onClick={() => setLocation(lancamentoPath(titulo.id, parcela.id, search))}
             className="inline-flex items-center gap-1.5 px-4 min-h-[44px] rounded-full border border-gray-300 bg-white text-gray-800 hover:bg-gray-50"
             style={{ fontFamily: "Inter, sans-serif", fontSize: "14px", fontWeight: 600 }}
           >
@@ -354,7 +728,7 @@ export default function ContasAReceberParcelaPage() {
             Informações do lançamento
           </h2>
           <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_180px]">
-            <Campo label="Cliente"><CaixaTravada texto={nomeCliente} /></Campo>
+            <Campo label={ehPagar ? "Fornecedor" : "Cliente"}><CaixaTravada texto={nomeCliente} /></Campo>
             <Campo label="Fazenda"><CaixaTravada texto={nomeFazenda} /></Campo>
             <Campo label="Data de emissão"><CaixaTravada texto={emissao} /></Campo>
           </div>
@@ -371,7 +745,6 @@ export default function ContasAReceberParcelaPage() {
               )}
             </Campo>
           </div>
-          {recebida ? <p className="text-[13px] text-amber-800">{MSG_FIN_PARCELA_COM_RECEBIMENTO}</p> : null}
         </div>
         <div className="bg-white border border-gray-200 rounded shadow-sm px-5 py-5 space-y-4">
           <h2 className="text-[#4ECDC4]" style={{ fontFamily: "Inter, sans-serif", fontSize: "16px", fontWeight: 600 }}>
@@ -385,20 +758,24 @@ export default function ContasAReceberParcelaPage() {
               )}
             </Campo>
             <Campo label="Forma de pagamento">
-              <FormSelect variant="light" value={forma} onChange={setForma} placeholder="Selecione">
-                <SelectItem value="nenhuma">Selecione</SelectItem>
-                {FORMAS_RECEITA.map(item => (
-                  <SelectItem key={item.id} value={item.id}>{item.nome}</SelectItem>
-                ))}
-              </FormSelect>
+              {recebida ? <CaixaTravada texto={formaNome} /> : (
+                <FormSelect variant="light" value={forma} onChange={setForma} placeholder="Selecione">
+                  <SelectItem value="nenhuma">Selecione</SelectItem>
+                  {FORMAS_RECEITA.map(item => (
+                    <SelectItem key={item.id} value={item.id}>{item.nome}</SelectItem>
+                  ))}
+                </FormSelect>
+              )}
             </Campo>
-            <Campo label="Conta de recebimento">
-              <CampoBusca
-                value={contaId === "nenhuma" ? "" : contaId}
-                placeholder="Digite a conta"
-                opcoes={contas.map(conta => ({ id: String(conta.id), nome: conta.nome }))}
-                onChange={id => setContaId(id || "nenhuma")}
-              />
+            <Campo label={ehPagar ? "Conta de pagamento" : "Conta de recebimento"}>
+              {recebida ? <CaixaTravada texto={contaNome} /> : (
+                <CampoBusca
+                  value={contaEscolhidaId}
+                  placeholder="Digite a conta"
+                  opcoes={contasAtivasRecebimento.map(conta => ({ id: String(conta.id), nome: conta.nome }))}
+                  onChange={id => setContaId(id || "nenhuma")}
+                />
+              )}
             </Campo>
           </div>
           <div className="flex gap-6 border-b border-gray-200">
@@ -427,7 +804,7 @@ export default function ContasAReceberParcelaPage() {
             />
           ) : (
             <div className="space-y-4">
-              {(complementoQuery.data?.anexos ?? []).length > 0 ? (
+              {variasParcelas && (complementoQuery.data?.anexos ?? []).length > 0 ? (
                 <div className="space-y-2">
                   <p className="text-[13px] font-medium text-gray-700">Do lançamento</p>
                   <ul className="space-y-1">
@@ -450,56 +827,63 @@ export default function ContasAReceberParcelaPage() {
                   </ul>
                 </div>
               ) : null}
-              {variasParcelas ? (
               <div className="space-y-3">
-                <p className="text-[13px] font-medium text-gray-700">Desta parcela</p>
+                {variasParcelas ? <p className="text-[13px] font-medium text-gray-700">Desta parcela</p> : null}
               {anexos.map((linha, indice) => (
                 <div key={linha.chave} className="flex flex-wrap items-end gap-3">
-                  {linha.storagePath ? (
-                    <div className="inline-flex h-[34px] max-w-full items-center gap-2 rounded border border-gray-200 bg-white px-3 text-[13px] text-gray-800">
-                      <Paperclip className="h-4 w-4 shrink-0" style={{ color: FD_PRIMARY }} aria-hidden="true" />
-                      <a
-                        href={linha.storagePath}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="max-w-[240px] truncate font-semibold hover:underline"
-                        style={{ color: FD_PRIMARY }}
-                      >
-                        {linha.nome}{linha.tamanho != null ? ` (${textoTamanhoAnexo(linha.tamanho)})` : ""}
-                      </a>
+                  <div className="relative h-[34px] max-w-full">
+                    {linha.storagePath ? (
+                      <div className="inline-flex h-[34px] max-w-full items-center gap-2 rounded border border-gray-200 bg-white px-3 text-[13px] text-gray-800">
+                        <Paperclip className="h-4 w-4 shrink-0" style={{ color: FD_PRIMARY }} aria-hidden="true" />
+                        <a
+                          href={linha.storagePath}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="max-w-[240px] truncate font-semibold hover:underline"
+                          style={{ color: FD_PRIMARY }}
+                        >
+                          {linha.nome}{linha.tamanho != null ? ` (${textoTamanhoAnexo(linha.tamanho)})` : ""}
+                        </a>
+                        <button
+                          type="button"
+                          aria-label={`Tirar arquivo ${linha.nome}`}
+                          className="text-gray-500 hover:text-gray-800"
+                          onClick={() => limparArquivoDaLinha(linha.chave)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        aria-label={`Tirar arquivo ${linha.nome}`}
-                        className="text-gray-500 hover:text-gray-800"
-                        onClick={() => limparArquivoDaLinha(linha.chave)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ) : (
-                    <label
-                      className={`inline-flex h-[34px] items-center gap-2 rounded border border-gray-200 bg-white px-3 text-[13px] font-semibold ${guardarAnexo.isPending ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
-                      style={{ color: FD_PRIMARY }}
-                    >
-                      <Paperclip className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      Escolher arquivo
-                      <input
-                        type="file"
-                        accept="application/pdf,image/jpeg,image/png,image/webp"
-                        className="sr-only"
                         disabled={guardarAnexo.isPending}
-                        onChange={evento => {
-                          void escolherArquivoDaLinha(linha.chave, evento.target.files);
-                          evento.target.value = "";
-                        }}
-                      />
-                    </label>
-                  )}
+                        className="inline-flex h-[34px] items-center gap-2 rounded border border-gray-200 bg-white px-3 text-[13px] font-semibold disabled:opacity-50"
+                        style={{ color: FD_PRIMARY }}
+                        onClick={() => document.getElementById(`anexo-parcela-${linha.chave}`)?.click()}
+                      >
+                        <Paperclip className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        Escolher arquivo
+                      </button>
+                    )}
+                    <input
+                      id={`anexo-parcela-${linha.chave}`}
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                      tabIndex={-1}
+                      className="absolute h-0 w-0 opacity-0"
+                      disabled={guardarAnexo.isPending}
+                      onChange={evento => lerArquivoEscolhido(evento, arquivo => {
+                        void escolherArquivoDaLinha(linha.chave, arquivo);
+                      })}
+                    />
+                  </div>
                   <div className="w-[220px] max-w-full">
                     {indice === 0 ? (
                       <Campo label="Tipo de anexo">
                         <FormSelect
                           variant="light"
+                          modal={false}
+                          side="top"
                           value={linha.tipo || "documento_cobranca"}
                           onChange={tipo => setAnexos(atual => atual.map(item => item.chave === linha.chave ? { ...item, tipo } : item))}
                         >
@@ -511,6 +895,8 @@ export default function ContasAReceberParcelaPage() {
                     ) : (
                       <FormSelect
                         variant="light"
+                        modal={false}
+                        side="top"
                         value={linha.tipo || "documento_cobranca"}
                         onChange={tipo => setAnexos(atual => atual.map(item => item.chave === linha.chave ? { ...item, tipo } : item))}
                       >
@@ -542,7 +928,6 @@ export default function ContasAReceberParcelaPage() {
                 Adicionar arquivo
               </button>
               </div>
-              ) : null}
             </div>
           )}
           {erroGeral ? (
@@ -553,7 +938,7 @@ export default function ContasAReceberParcelaPage() {
         <div className="pt-5 flex justify-end gap-3">
           <button
             type="button"
-            onClick={irParaLeitura}
+            onClick={voltar}
             className="px-6 py-2 rounded-full uppercase tracking-wide bg-white border border-gray-300 text-gray-800 hover:bg-gray-50 transition-colors"
             style={{ fontFamily: "Inter, sans-serif", fontSize: "14px", fontWeight: 600 }}
           >
@@ -584,6 +969,24 @@ export default function ContasAReceberParcelaPage() {
         <span className="text-[13px]">Voltar</span>
       </button>
       {corpo}
+      {titulo && parcela && !veioParaReceber ? (
+        <DialogRecebimentoParcela
+          aberto={recebimentoAberto}
+          titulo={titulo}
+          parcela={parcela}
+          rascunho={rascunhoRecebimento}
+          contasAtivas={contasAtivasRecebimento}
+          erros={errosRecebimento}
+          travado={resultadoDesconhecido}
+          salvando={receberParcela.isPending || bloqueioRecebimento}
+          onFechar={() => {
+            if (receberParcela.isPending || bloqueioRecebimento) return;
+            setRecebimentoAberto(false);
+          }}
+          onChange={setRascunhoRecebimento}
+          onConfirmar={() => { void confirmarRecebimento(); }}
+        />
+      ) : null}
       </div>
     </AppLayout>
   );
@@ -607,11 +1010,12 @@ function PainelLeituraParcela({
   conta,
   situacao,
   recebido,
+  rotuloPessoa = "Cliente",
+  rotuloRecebido = "Valor recebido",
   observacoes,
   anexosLancamento,
   anexosParcela,
-  eventos,
-  historicoCarregando,
+  onInformarRecebimento,
   onVerLancamento,
 }: {
   numero: number;
@@ -629,12 +1033,13 @@ function PainelLeituraParcela({
   conta: string;
   situacao: string;
   recebido: string;
+  rotuloPessoa?: string;
+  rotuloRecebido?: string;
   observacoes: string;
   anexosLancamento: AnexoLeitura[];
   anexosParcela: AnexoLeitura[];
-  eventos: EventoHistoricoPagamentoOficial[];
-  historicoCarregando: boolean;
-  onVerLancamento: () => void;
+  onInformarRecebimento?: () => void;
+  onVerLancamento?: () => void;
 }) {
   const titulo = total > 1 ? `Detalhes da parcela ${numero}/${total}` : "Detalhes da parcela";
   return (
@@ -643,14 +1048,28 @@ function PainelLeituraParcela({
         <h1 className="text-gray-900" style={{ fontFamily: "Inter, sans-serif", fontSize: "24px", fontWeight: 600 }}>
           {titulo}
         </h1>
-        <button
-          type="button"
-          onClick={onVerLancamento}
-          className="inline-flex items-center px-4 min-h-[44px] rounded-full border border-gray-300 bg-white text-gray-800 hover:bg-gray-50"
-          style={{ fontFamily: "Inter, sans-serif", fontSize: "14px", fontWeight: 600 }}
-        >
-          Ver o lançamento
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onInformarRecebimento ? (
+            <button
+              type="button"
+              onClick={onInformarRecebimento}
+              className="inline-flex items-center px-4 min-h-[44px] rounded-full text-gray-800 hover:opacity-90"
+              style={{ backgroundColor: FD_PRIMARY, fontFamily: "Inter, sans-serif", fontSize: "14px", fontWeight: 600 }}
+            >
+              {ROTULO_CONFIRMAR_RECEBIMENTO}
+            </button>
+          ) : null}
+          {onVerLancamento ? (
+            <button
+              type="button"
+              onClick={onVerLancamento}
+              className="inline-flex items-center px-4 min-h-[44px] rounded-full border border-gray-300 bg-white text-gray-800 hover:bg-gray-50"
+              style={{ fontFamily: "Inter, sans-serif", fontSize: "14px", fontWeight: 600 }}
+            >
+              Ver o lançamento
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <section className="bg-white border border-gray-200 rounded shadow-sm px-5 py-5">
@@ -658,7 +1077,7 @@ function PainelLeituraParcela({
           Informações do lançamento
         </h2>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <CampoLeitura rotulo="Cliente">{cliente}</CampoLeitura>
+          <CampoLeitura rotulo={rotuloPessoa}>{cliente}</CampoLeitura>
           <CampoLeitura rotulo="Categoria">{categoria}</CampoLeitura>
           <CampoLeitura rotulo="Centro de custo">{centro}</CampoLeitura>
           <CampoLeitura rotulo="Fazenda">{fazenda}</CampoLeitura>
@@ -681,7 +1100,7 @@ function PainelLeituraParcela({
             <span style={{ color: corSituacaoLeitura(situacao) }}>{situacao}</span>
           </CampoLeitura>
           <CampoLeitura rotulo="Valor da parcela">{valor}</CampoLeitura>
-          <CampoLeitura rotulo="Valor recebido">{recebido}</CampoLeitura>
+          <CampoLeitura rotulo={rotuloRecebido}>{recebido}</CampoLeitura>
         </div>
       </section>
 
@@ -705,34 +1124,6 @@ function PainelLeituraParcela({
             {anexosLancamento.length > 0 ? <ListaAnexosLeitura titulo="Do lançamento" itens={anexosLancamento} /> : null}
             {anexosParcela.length > 0 ? <ListaAnexosLeitura titulo="Desta parcela" itens={anexosParcela} /> : null}
           </>
-        )}
-      </section>
-
-      <section className="bg-white border border-gray-200 rounded shadow-sm px-5 py-5">
-        <h2 className="mb-3 text-[#4ECDC4]" style={{ fontFamily: "Inter, sans-serif", fontSize: "16px", fontWeight: 600 }}>
-          Recebimentos
-        </h2>
-        {historicoCarregando ? (
-          <p className="text-[13px] text-gray-400">Carregando histórico de recebimentos...</p>
-        ) : eventos.length === 0 ? (
-          <p className="text-[13px] text-gray-600">{MSG_NENHUM_RECEBIMENTO_REGISTRADO}</p>
-        ) : (
-          <ul className="divide-y divide-gray-100">
-            {eventos.map(evento => {
-              const alocacao = evento.alocacoesDesteTitulo.find(item => item.parcelaNumero === numero);
-              const valorEvento = alocacao ? dinheiroParcela(alocacao.valorCaixaAlocado) : dinheiroParcela(evento.valorAlocadoNesteTitulo);
-              return (
-                <li key={evento.liquidacaoId} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]">
-                  <span className="text-gray-800">{formatDateBR(evento.dataLiquidacao)}</span>
-                  <span className="text-gray-600">{evento.contaNome || "—"}</span>
-                  <span className="tabular-nums text-gray-800">{valorEvento}</span>
-                  <span style={{ color: corSituacaoLeitura(rotuloSituacaoEventoRecebimento(evento)) }}>
-                    {rotuloSituacaoEventoRecebimento(evento)}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
         )}
       </section>
     </div>
@@ -775,8 +1166,8 @@ function CampoLeitura({ rotulo, children }: { rotulo: string; children: ReactNod
 }
 
 function corSituacaoLeitura(texto: string): string {
-  if (texto === "Cancelado" || texto === "Recebimento estornado" || texto === "Estorno de recebimento") return "#6B7280";
-  if (texto === "Recebida" || texto === "Recebimento") return "#16A34A";
+  if (texto === "Cancelado" || texto === "Recebimento estornado" || texto === "Estorno de recebimento" || texto === "Pagamento estornado" || texto === "Estorno de pagamento") return "#6B7280";
+  if (texto === "Recebida" || texto === "Recebimento" || texto === "Quitada" || texto === "Pagamento") return "#16A34A";
   if (texto === "Vencida") return "#DC2626";
   if (texto === "Parcial") return "#D97706";
   return "#0369A1";

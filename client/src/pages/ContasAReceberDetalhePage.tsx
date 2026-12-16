@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import AppLayout from "@/components/AppLayout";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { FD_PRIMARY, FormInput, FormSelect } from "@/components/FormFields";
+import { CampoValor } from "@/pages/ContasAReceberNovaPage";
 import MobileCard from "@/components/MobileCard";
 import TableHorizontalScroll from "@/components/TableHorizontalScroll";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -12,7 +13,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { formatDateBR, formatDateInputLocal } from "@/lib/date-utils";
 import { cn, formatCurrencyBrl } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
-import { nomeTipoAnexoReceita } from "@shared/receitaComplemento";
+import { FORMAS_RECEITA, nomeTipoAnexoReceita } from "@shared/receitaComplemento";
 import { MSG_FIN_PARCELAS_SOMA } from "@shared/financeiroNucleo";
 import { fromCentavos, toCentavos } from "@shared/financeiroMoeda";
 import {
@@ -46,6 +47,7 @@ import {
   linkOrigemContasAReceber,
   mensagemErroHistoricoRecebimentos,
   montarEventosHistoricoRecebimentos,
+  recebimentosVisiveisNaParcela,
   referenciaOrigemVendaAnimais,
   resumoOficialContasAReceber,
   rotuloOrigemTitulo,
@@ -74,15 +76,15 @@ import {
   type RascunhoCondicaoPagamento,
 } from "@/lib/contasAReceberCondicao";
 import {
-  MSG_CONFIRMAR_RECEBIMENTO,
   MSG_RECEBIMENTO_OCUPADO,
   MSG_RECEBIMENTO_PENDENTE_RECUPERADA,
   MSG_RECEBIMENTO_REGISTRADO,
   MSG_RECEBIMENTO_RESULTADO_DESCONHECIDO,
   MSG_RECEBIMENTO_RETRY_MESMA_CHAVE,
-  ROTULO_REGISTRAR_RECEBIMENTO,
+  ROTULO_CONFIRMAR_RECEBIMENTO,
+  ROTULO_INFORMAR_RECEBIMENTO,
   apagarRecebimentoPendente,
-  contasAtivasParaRecebimento,
+  contasParaRecebimentoDaFazenda,
   gravarRecebimentoPendente,
   historicoSugereRecebimentoDaPendencia,
   lerRecebimentoPendente,
@@ -97,21 +99,18 @@ import {
   rascunhoDeIntencaoRecebimento,
   rascunhoInicialRecebimento,
   recebimentoRecusaDefinitiva,
-  textoConfirmacaoRecebimento,
   validarRecebimentoParcela,
   type ErrosRecebimentoParcela,
   type IntencaoRecebimentoV2,
   type RascunhoRecebimentoParcela,
 } from "@/lib/contasAReceberRecebimento";
 import {
-  MSG_CONFIRMAR_ESTORNO_RECEBIMENTO,
   MSG_ESTORNO_RECEBIMENTO_ALCANCE_INCOMPLETO,
   MSG_ESTORNO_RECEBIMENTO_CHAVE_COLIDIU,
   MSG_ESTORNO_RECEBIMENTO_PENDENTE_RECUPERADA,
   MSG_ESTORNO_RECEBIMENTO_REGISTRADO,
   MSG_ESTORNO_RECEBIMENTO_RESULTADO_DESCONHECIDO,
   MSG_ESTORNO_RECEBIMENTO_RETRY_MESMA_CHAVE,
-  MSG_ESTORNO_RECEBIMENTO_SOMENTE_ESTE_TITULO,
   MSG_ESTORNO_RECEBIMENTO_VARIOS_TITULOS,
   PREFIXO_CHAVE_ESTORNO_RECEBIMENTO,
   ROTULO_ESTORNAR_RECEBIMENTO,
@@ -130,8 +129,6 @@ import {
   pendenciaEstornoRecebimentoFoiRecuperada,
   podeEstornarRecebimento,
   respostaEstornoConfirmaIntencao,
-  textoAlcanceConfirmacaoEstornoRecebimento,
-  textoConfirmacaoEstornoRecebimento,
   validarEstornoRecebimento,
   type ErrosEstornoRecebimento,
   type IntencaoEstornoRecebimentoV2,
@@ -148,6 +145,24 @@ type AbaFichaReceber = "dados" | "parcelas" | "recebimentos";
 
 const fonteFicha = "'Inter', sans-serif";
 
+function Info({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-[10px] uppercase tracking-wide text-gray-500" style={{ fontFamily: fonteFicha }}>{label}</div>
+      <div className="text-[13px] text-gray-800 mt-0.5 break-words" style={{ fontFamily: fonteFicha }}>{value || "—"}</div>
+    </div>
+  );
+}
+
+function CampoResumo({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-[13px] text-gray-600">{label}</div>
+      <div className="mt-1 text-[14px] text-gray-900 break-words">{value || "—"}</div>
+    </div>
+  );
+}
+
 function abaDaFichaReceber(search: string): AbaFichaReceber {
   const aba = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("aba");
   if (aba === "parcelas" || aba === "recebimentos") return aba;
@@ -155,8 +170,8 @@ function abaDaFichaReceber(search: string): AbaFichaReceber {
 }
 
 function corSituacaoFicha(texto: string): string {
-  if (texto === "Cancelado") return "#6B7280";
-  if (texto === "Recebida" || texto === "Liquidado") return "#16A34A";
+  if (texto === "Cancelado" || texto === "Recebimento estornado" || texto === "Estorno de recebimento") return "#6B7280";
+  if (texto === "Recebida" || texto === "Liquidado" || texto === "Recebimento") return "#16A34A";
   if (texto === "Vencido" || texto === "Vencida") return "#DC2626";
   if (texto === "Parcial") return "#D97706";
   return "#0369A1";
@@ -313,9 +328,10 @@ export default function ContasAReceberDetalhePage() {
     const parcela = tituloAtual.parcelas.find(item => item.id === pedido);
     if (!parcela) return;
     if (typeof user?.id === "number" && lerRecebimentoPendente({ userId: user.id, tituloId: tituloAtual.id })) return;
-    const ativas = contasAtivasParaRecebimento(
+    const ativas = contasParaRecebimentoDaFazenda(
       (contasV2.data ?? []) as ContaFinanceiraV2Oficial[],
       user?.id,
+      tituloAtual.fazendaOrigemId,
     );
     const pode = podeRegistrarRecebimentoParcela({
       titulo: tituloAtual,
@@ -460,9 +476,10 @@ export default function ContasAReceberDetalhePage() {
       ? TEXTO_A_DEFINIR
       : formatarValorOficial(resumo.saldoAberto);
   const eventosHistorico = (historico.data?.eventos ?? []) as EventoHistoricoPagamentoOficial[];
-  const contasAtivas = contasAtivasParaRecebimento(
+  const contasAtivas = contasParaRecebimentoDaFazenda(
     (contasV2.data ?? []) as ContaFinanceiraV2Oficial[],
     user?.id,
+    titulo.fazendaOrigemId,
   );
   const ocupadoRecebimento = bloqueioRecebimento
     || enviandoRecebimentoRef.current
@@ -574,7 +591,11 @@ export default function ContasAReceberDetalhePage() {
     const validado = validarRecebimentoParcela({
       titulo,
       parcela: parcelaRecebimento,
-      contas: (contasV2.data ?? []) as ContaFinanceiraV2Oficial[],
+      contas: contasParaRecebimentoDaFazenda(
+        (contasV2.data ?? []) as ContaFinanceiraV2Oficial[],
+        user?.id,
+        titulo.fazendaOrigemId,
+      ),
       userId: user?.id,
       rascunho: rascunhoRecebimento,
       idempotencyKey: chaveRecebimento,
@@ -587,24 +608,6 @@ export default function ContasAReceberDetalhePage() {
       return;
     }
     setErrosRecebimento({});
-    const ok = await confirm({
-      title: MSG_CONFIRMAR_RECEBIMENTO,
-      description: (
-        <span className="whitespace-pre-line">
-          {textoConfirmacaoRecebimento({
-            cliente: titulo.contraparteNomeSnapshot,
-            parcelaNumero: parcelaRecebimento.numero,
-            contaNome: contasAtivas.find(c => c.id === validado.payload.contaId)?.nome ?? "—",
-            dataLiquidacao: validado.payload.dataLiquidacao,
-            valor: validado.payload.valorMovimentado,
-          })}
-        </span>
-      ),
-      confirmText: ROTULO_REGISTRAR_RECEBIMENTO,
-      cancelText: "Voltar",
-      variant: "success",
-    });
-    if (!ok) return;
     if (enviandoRecebimentoRef.current) return;
     enviandoRecebimentoRef.current = true;
     setBloqueioRecebimento(true);
@@ -723,28 +726,6 @@ export default function ContasAReceberDetalhePage() {
       return;
     }
     setErrosEstorno({});
-    const ok = await confirm({
-      title: MSG_CONFIRMAR_ESTORNO_RECEBIMENTO,
-      description: (
-        <span className="whitespace-pre-line">
-          {textoConfirmacaoEstornoRecebimento({
-            cliente: validado.snapshot.cliente,
-            dataRecebimentoOriginal: validado.snapshot.dataRecebimentoOriginal,
-            contaNome: validado.snapshot.contaNome,
-            valorTotal: validado.snapshot.valorMovimentado,
-            valorNesteTitulo: validado.snapshot.valorNesteTitulo,
-            parcelasTexto: validado.snapshot.parcelasTexto,
-            dataEstorno: validado.payload.dataLiquidacao,
-            abrangencia: validado.snapshot.abrangencia,
-            titulos: validado.snapshot.titulosNaLiquidacao,
-          })}
-        </span>
-      ),
-      confirmText: ROTULO_ESTORNAR_RECEBIMENTO,
-      cancelText: "Voltar",
-      variant: "danger",
-    });
-    if (!ok) return;
     if (enviandoEstornoRef.current) return;
     enviandoEstornoRef.current = true;
     setBloqueioEstorno(true);
@@ -865,7 +846,8 @@ export default function ContasAReceberDetalhePage() {
     : idsCentro.length === 1
       ? centrosFicha.find(centro => centro.id === idsCentro[0])?.nome || "1 centro de custo"
       : `${idsCentro.length} centros de custo`;
-  const qtdRecebimentos = historico.isLoading ? "…" : String(eventosHistorico.length);
+  const recebimentosDaParcela = recebimentosVisiveisNaParcela(eventosHistorico);
+  const qtdRecebimentos = historico.isLoading ? "…" : String(recebimentosDaParcela.length);
   const irAba = (proxima: AbaFichaReceber) => {
     const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
     if (proxima === "dados") params.delete("aba");
@@ -873,6 +855,41 @@ export default function ContasAReceberDetalhePage() {
     const qs = params.toString();
     setLocation(qs ? `${pathname}?${qs}` : pathname);
   };
+  const fecharEstorno = () => {
+    if (bloqueioEstorno || estornarRecebimento.isPending) return;
+    setEstornoAberto(false);
+    if (!resultadoDesconhecidoEstorno) setEventoEstorno(null);
+  };
+  if (estornoAberto) {
+    return (
+      <AppLayout>
+        <button
+          type="button"
+          onClick={fecharEstorno}
+          className="mb-4 flex items-center gap-1.5 text-gray-500 hover:text-gray-800 transition-colors group"
+        >
+          <span className="material-icons text-[18px] group-hover:-translate-x-0.5 transition-transform">arrow_back</span>
+          <span className="text-[13px]" style={{ fontFamily: fonteFicha }}>Voltar</span>
+        </button>
+        <DialogEstornoRecebimento
+          embutido
+          aberto
+          cliente={titulo.contraparteNomeSnapshot}
+          evento={eventoEstorno}
+          dataLiquidacao={dataEstorno}
+          erros={errosEstorno}
+          travado={resultadoDesconhecidoEstorno}
+          salvando={bloqueioEstorno || estornarRecebimento.isPending}
+          onFechar={fecharEstorno}
+          onChangeData={nova => {
+            if (resultadoDesconhecidoEstorno) return;
+            setDataEstorno(nova);
+          }}
+          onConfirmar={() => void confirmarEstorno()}
+        />
+      </AppLayout>
+    );
+  }
   return (
     <AppLayout>
       <BotaoVoltar onClick={voltar} />
@@ -1090,7 +1107,7 @@ export default function ContasAReceberDetalhePage() {
               codigo: historico.error.data?.code,
               mensagem: historico.error.message,
             } : null}
-            eventos={eventosHistorico}
+            eventos={recebimentosDaParcela}
             onEstornar={abrirEstorno}
             mostrarEstorno={oficial => podeEstornarRecebimento({
               titulo,
@@ -1135,27 +1152,6 @@ export default function ContasAReceberDetalhePage() {
         onConfirmar={() => void confirmarRecebimento()}
       />
 
-      <DialogEstornoRecebimento
-        aberto={estornoAberto}
-        cliente={titulo.contraparteNomeSnapshot}
-        evento={eventoEstorno}
-        dataLiquidacao={dataEstorno}
-        erros={errosEstorno}
-        travado={resultadoDesconhecidoEstorno}
-        salvando={bloqueioEstorno || estornarRecebimento.isPending}
-        onFechar={() => {
-          if (bloqueioEstorno || estornarRecebimento.isPending) return;
-          setEstornoAberto(false);
-          if (!resultadoDesconhecidoEstorno) {
-            setEventoEstorno(null);
-          }
-        }}
-        onChangeData={nova => {
-          if (resultadoDesconhecidoEstorno) return;
-          setDataEstorno(nova);
-        }}
-        onConfirmar={() => void confirmarEstorno()}
-      />
     </AppLayout>
   );
 }
@@ -1196,10 +1192,11 @@ function SecaoHistoricoRecebimentos({
     : MSG_HISTORICO_RECEBIMENTOS_ERRO;
   const infoRecebimento = { fontFamily: fonteFicha, fontSize: "14px", fontWeight: 400 };
   const colunas = [
+    ...(mostrarParcela ? ["Parcela"] : []),
     "Data",
     "Conta",
     "Valor",
-    ...(mostrarParcela ? ["Parcela"] : []),
+    "Situação",
     ...(temAcaoEstorno ? ["Estornar"] : []),
   ];
 
@@ -1227,8 +1224,14 @@ function SecaoHistoricoRecebimentos({
                 )}
                 subtitle={evento.contaNome}
                 fields={[
-                  { label: "Valor", value: formatarValorOficial(evento.valorNesteTitulo), emphasis: evento.efetivo },
                   ...(mostrarParcela ? [{ label: "Parcela", value: numerosParcelasRecebimento(evento.alocacoes) }] : []),
+                  { label: "Valor", value: formatarValorOficial(evento.valorNesteTitulo), emphasis: evento.efetivo },
+                  {
+                    label: "Situação",
+                    value: (
+                      <span style={{ color: corSituacaoFicha(evento.situacao) }}>{evento.situacao}</span>
+                    ),
+                  },
                 ]}
                 actions={oficial && mostrarEstorno(oficial) ? [{
                   icon: "undo",
@@ -1262,12 +1265,15 @@ function SecaoHistoricoRecebimentos({
                     const corLinha = evento.efetivo ? "text-gray-700" : "text-gray-400";
                     return (
                     <tr key={evento.liquidacaoId} className="border-t border-gray-50 hover:bg-gray-50/50">
-                      <td className={cn("px-3 py-2 text-center tabular-nums", corLinha)} style={infoRecebimento}>{formatDateBR(evento.dataLiquidacao)}</td>
-                      <td className={cn("px-3 py-2 text-center", corLinha)} style={infoRecebimento}>{evento.contaNome}</td>
-                      <td className={cn("px-3 py-2 text-center tabular-nums", corLinha)} style={infoRecebimento}>{formatarValorOficial(evento.valorNesteTitulo)}</td>
                       {mostrarParcela ? (
                         <td className={cn("px-3 py-2 text-center tabular-nums", corLinha)} style={infoRecebimento}>{numerosParcelasRecebimento(evento.alocacoes)}</td>
                       ) : null}
+                      <td className={cn("px-3 py-2 text-center tabular-nums", corLinha)} style={infoRecebimento}>{formatDateBR(evento.dataLiquidacao)}</td>
+                      <td className={cn("px-3 py-2 text-center", corLinha)} style={infoRecebimento}>{evento.contaNome}</td>
+                      <td className={cn("px-3 py-2 text-center tabular-nums", corLinha)} style={infoRecebimento}>{formatarValorOficial(evento.valorNesteTitulo)}</td>
+                      <td className="px-3 py-2 text-center" style={infoRecebimento}>
+                        <span style={{ color: corSituacaoFicha(evento.situacao) }}>{evento.situacao}</span>
+                      </td>
                       {temAcaoEstorno ? (
                         <td className="px-3 py-2 text-center">
                           {oficial && mostrarEstorno(oficial) ? (
@@ -1504,7 +1510,7 @@ function DialogCondicaoRecebimento({
   );
 }
 
-function DialogRecebimentoParcela({
+export function DialogRecebimentoParcela({
   aberto,
   titulo,
   parcela,
@@ -1516,6 +1522,7 @@ function DialogRecebimentoParcela({
   onFechar,
   onChange,
   onConfirmar,
+  embutido = false,
 }: {
   aberto: boolean;
   titulo: TituloV2DetalheOficial;
@@ -1528,85 +1535,132 @@ function DialogRecebimentoParcela({
   onFechar: () => void;
   onChange: (rascunho: RascunhoRecebimentoParcela) => void;
   onConfirmar: () => void;
+  /** A página de informar recebimento mostra o formulário direto, sem a janela por cima dos detalhes. */
+  embutido?: boolean;
 }) {
   const somenteLeitura = travado || salvando;
-  return (
-    <Dialog open={aberto} onOpenChange={abertoAgora => { if (!abertoAgora) onFechar(); }}>
-      <DialogContent className="max-w-lg bg-white p-0 gap-0 max-h-[90vh] overflow-y-auto">
-        <div className="px-4 py-3 border-b border-gray-100">
-          <DialogTitle className="text-[16px] font-semibold text-gray-900">{ROTULO_REGISTRAR_RECEBIMENTO}</DialogTitle>
-          <DialogDescription className="text-[12px] text-gray-500 mt-1">
-            {travado
-              ? MSG_RECEBIMENTO_RETRY_MESMA_CHAVE
-              : "Recebe uma parcela por vez. O valor sugerido é o saldo a receber. Pode ser parcial ou integral."}
-          </DialogDescription>
-        </div>
-        {parcela && rascunho ? (
+  const formaId = rascunho?.formaId ?? "";
+  const totalParcelas = Math.max(titulo.parcelas.length, 1);
+  const valorParcela = parcela ? formatarValorOficial(parcela.valorOriginal) : "—";
+  const totalRecebido = rascunho ? valorDigitadoVisivel(rascunho.valor) : "—";
+  const letraTitulo = { fontFamily: fonteFicha, fontSize: "20px", fontWeight: 600 } as const;
+  const letraSecao = { fontFamily: fonteFicha, fontSize: "16px", fontWeight: 600 } as const;
+  const letraCampo = { fontFamily: fonteFicha, fontSize: "13px" } as const;
+  const letraMiudo = { fontFamily: fonteFicha, fontSize: "12px" } as const;
+  const letraValor = { fontFamily: fonteFicha, fontSize: "22px", fontWeight: 600 } as const;
+  const cabecalho = (
+    <div className="px-5 py-4 border-b border-gray-100">
+      {embutido ? (
+        <h1 className="text-gray-900" style={letraTitulo}>{ROTULO_INFORMAR_RECEBIMENTO}</h1>
+      ) : (
+        <DialogTitle className="text-gray-900" style={letraTitulo}>{ROTULO_INFORMAR_RECEBIMENTO}</DialogTitle>
+      )}
+      {embutido ? null : (
+        <DialogDescription className="sr-only">
+          Informe a data, a forma, a conta e o valor deste recebimento.
+        </DialogDescription>
+      )}
+    </div>
+  );
+  const formulario = parcela && rascunho ? (
           <form
-            className="px-4 py-4 space-y-3"
+            className="px-5 py-4 space-y-4"
             onSubmit={evento => {
               evento.preventDefault();
               onConfirmar();
             }}
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Info label="Cliente" value={titulo.contraparteNomeSnapshot || "—"} />
-              <Info label="Título" value={identificacaoTitulo(titulo)} />
-              <Info label="Parcela" value={String(parcela.numero)} />
-              <Info label="Valor original" value={formatarValorOficial(parcela.valorOriginal)} />
-              <Info label="Valor já recebido" value={formatarValorOficial(parcela.principalLiquidado)} />
-              <Info label="Saldo a receber" value={formatarValorOficial(parcela.saldoPrincipal)} />
-            </div>
-            <label className="block min-w-0">
-              <span className="block text-[10px] uppercase tracking-wide text-gray-500 mb-1">Conta financeira</span>
-              <FormSelect
-                variant="light"
-                required
-                modal={false}
-                disabled={somenteLeitura}
-                value={rascunho.contaId}
-                invalid={Boolean(erros.contaId)}
-                placeholder="Selecione a conta"
-                onChange={contaId => onChange({ ...rascunho, contaId })}
-              >
-                {contasAtivas.map(conta => (
-                  <SelectItem key={conta.id} value={String(conta.id)}>{conta.nome}</SelectItem>
-                ))}
-              </FormSelect>
-              {erros.contaId ? <span className="block text-[11px] text-red-600 mt-1">{erros.contaId}</span> : null}
-            </label>
-            <label className="block min-w-0">
-              <span className="block text-[10px] uppercase tracking-wide text-gray-500 mb-1">Data do recebimento</span>
-              <FormInput
-                variant="light"
-                required
-                type="date"
-                readOnly={somenteLeitura}
-                value={rascunho.dataLiquidacao}
-                invalid={Boolean(erros.dataLiquidacao)}
-                onChange={dataLiquidacao => onChange({ ...rascunho, dataLiquidacao })}
-              />
-              {erros.dataLiquidacao ? <span className="block text-[11px] text-red-600 mt-1">{erros.dataLiquidacao}</span> : null}
-            </label>
-            <label className="block min-w-0">
-              <span className="block text-[10px] uppercase tracking-wide text-gray-500 mb-1">Valor a receber agora</span>
-              <FormInput
-                variant="light"
-                required
-                inputMode="decimal"
-                readOnly={somenteLeitura}
-                value={rascunho.valor}
-                invalid={Boolean(erros.valor)}
-                onChange={valor => onChange({ ...rascunho, valor })}
-              />
-              {erros.valor ? <span className="block text-[11px] text-red-600 mt-1">{erros.valor}</span> : null}
-            </label>
+            <section className="rounded border border-gray-200 px-4 py-4">
+              <h2 className="mb-4 text-[#4ECDC4]" style={letraSecao}>Informações do lançamento</h2>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <Info label="Cliente" value={titulo.contraparteNomeSnapshot || "—"} />
+                <Info label="Vencimento" value={formatDateBR(parcela.vencimento)} />
+                <Info label="Parcela" value={`${parcela.numero}/${totalParcelas}`} />
+                <Info label="Descrição" value={titulo.descricao.trim() || "—"} />
+              </div>
+              <div className="mt-4 text-right">
+                <div className="text-gray-500" style={letraMiudo}>Valor da parcela</div>
+                <div className="text-gray-900 tabular-nums" style={letraValor}>{valorParcela}</div>
+              </div>
+            </section>
+            <section className="rounded border border-gray-200 px-4 py-4 space-y-4">
+              <h2 className="text-[#4ECDC4]" style={letraSecao}>Informações do recebimento</h2>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <label className="block min-w-0">
+                  <span className="block text-gray-600 mb-1" style={letraCampo}>Valor da parcela</span>
+                  <div className="flex h-10 items-center rounded border border-gray-200 bg-gray-50 px-3 text-[14px] text-gray-700 tabular-nums">{valorParcela}</div>
+                </label>
+                <label className="block min-w-0">
+                  <span className="block text-gray-600 mb-1" style={letraCampo}>Data do recebimento</span>
+                  <FormInput
+                    variant="light"
+                    required
+                    type="date"
+                    readOnly={somenteLeitura}
+                    value={rascunho.dataLiquidacao}
+                    invalid={Boolean(erros.dataLiquidacao)}
+                    onChange={dataLiquidacao => onChange({ ...rascunho, dataLiquidacao })}
+                  />
+                  {erros.dataLiquidacao ? <span className="block text-[11px] text-red-600 mt-1">{erros.dataLiquidacao}</span> : null}
+                </label>
+                <label className="block min-w-0">
+                  <span className="block text-gray-600 mb-1" style={letraCampo}>Forma de recebimento</span>
+                  <FormSelect
+                    variant="light"
+                    modal={false}
+                    disabled={somenteLeitura}
+                    value={formaId || "nenhuma"}
+                    placeholder="Selecione"
+                    onChange={proxima => onChange({ ...rascunho, formaId: proxima === "nenhuma" ? "" : proxima })}
+                  >
+                    <SelectItem value="nenhuma">Selecione</SelectItem>
+                    {FORMAS_RECEITA.map(item => (
+                      <SelectItem key={item.id} value={item.id}>{item.nome}</SelectItem>
+                    ))}
+                  </FormSelect>
+                </label>
+                <label className="block min-w-0">
+                  <span className="block text-gray-600 mb-1" style={letraCampo}>Conta</span>
+                  <FormSelect
+                    variant="light"
+                    required
+                    modal={false}
+                    disabled={somenteLeitura}
+                    value={rascunho.contaId}
+                    invalid={Boolean(erros.contaId)}
+                    placeholder="Selecione a conta"
+                    onChange={contaId => onChange({ ...rascunho, contaId })}
+                  >
+                    {contasAtivas.map(conta => (
+                      <SelectItem key={conta.id} value={String(conta.id)}>{conta.nome}</SelectItem>
+                    ))}
+                  </FormSelect>
+                  {erros.contaId ? <span className="block text-[11px] text-red-600 mt-1">{erros.contaId}</span> : null}
+                </label>
+                <label className="block min-w-0">
+                  <span className="block text-gray-600 mb-1" style={letraCampo}>Valor recebido</span>
+                  <CampoValor
+                    required
+                    readOnly={somenteLeitura}
+                    value={rascunho.valor}
+                    invalid={Boolean(erros.valor)}
+                    onChange={valor => onChange({ ...rascunho, valor })}
+                  />
+                  {erros.valor ? <span className="block text-[11px] text-red-600 mt-1">{erros.valor}</span> : null}
+                </label>
+              </div>
+              <div className="text-right">
+                <div className="text-gray-500" style={letraMiudo}>Total recebido</div>
+                <div className="text-gray-900 tabular-nums" style={letraValor}>{totalRecebido}</div>
+              </div>
+            </section>
             {erros.geral ? <p className="text-[12px] text-red-600">{erros.geral}</p> : null}
             {travado ? <p className="text-[12px] text-amber-800">{MSG_RECEBIMENTO_RESULTADO_DESCONHECIDO}</p> : null}
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="pt-4 flex justify-end gap-3">
               <button
                 type="button"
-                className="h-9 px-3 rounded-lg border border-gray-200 text-[12px] font-medium text-gray-700"
+                className="px-6 py-2 rounded-full uppercase tracking-wide bg-white border border-gray-300 text-gray-800 hover:bg-gray-50 disabled:opacity-50"
+                style={{ fontFamily: "Inter, sans-serif", fontSize: "14px", fontWeight: 600 }}
                 onClick={onFechar}
                 disabled={salvando}
               >
@@ -1615,17 +1669,37 @@ function DialogRecebimentoParcela({
               <button
                 type="submit"
                 disabled={salvando}
-                className="h-9 px-3 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50"
-                style={{ backgroundColor: FD_PRIMARY }}
+                className="px-6 py-2 rounded-full uppercase tracking-wide text-gray-800 hover:opacity-90 disabled:opacity-50"
+                style={{ backgroundColor: FD_PRIMARY, fontFamily: "Inter, sans-serif", fontSize: "14px", fontWeight: 600 }}
               >
-                {salvando ? "Registrando..." : travado ? "Tentar de novo" : "Continuar"}
+                {salvando ? "Registrando..." : travado ? "Tentar de novo" : ROTULO_CONFIRMAR_RECEBIMENTO}
               </button>
             </div>
           </form>
-        ) : null}
+  ) : null;
+  if (embutido) {
+    return (
+      <div className="bg-white border border-gray-200 rounded shadow-sm">
+        {cabecalho}
+        {formulario}
+      </div>
+    );
+  }
+  return (
+    <Dialog open={aberto} onOpenChange={abertoAgora => { if (!abertoAgora) onFechar(); }}>
+      <DialogContent className="max-w-5xl bg-white p-0 gap-0 max-h-[92vh] overflow-y-auto">
+        {cabecalho}
+        {formulario}
       </DialogContent>
     </Dialog>
   );
+}
+
+function valorDigitadoVisivel(valor: string): string {
+  const normalizado = valor.trim().replace(/\./g, "").replace(",", ".");
+  const numero = Number(normalizado);
+  if (!valor.trim() || !Number.isFinite(numero)) return "—";
+  return formatarValorOficial(numero);
 }
 
 function DialogEstornoRecebimento({
@@ -1639,6 +1713,7 @@ function DialogEstornoRecebimento({
   onFechar,
   onChangeData,
   onConfirmar,
+  embutido = false,
 }: {
   aberto: boolean;
   cliente: string;
@@ -1650,40 +1725,56 @@ function DialogEstornoRecebimento({
   onFechar: () => void;
   onChangeData: (data: string) => void;
   onConfirmar: () => void;
+  /** A página de estorno mostra o formulário direto, sem a janela por cima da ficha. */
+  embutido?: boolean;
 }) {
   const somenteLeitura = travado || salvando;
   const alcance = evento ? alcanceEstornoDaLiquidacao(evento) : null;
   const bloqueadoAlcance = alcance != null && !alcance.ok;
   const variosTitulos = alcance?.ok === true && alcance.abrangencia === "varios_titulos";
-  return (
-    <Dialog open={aberto} onOpenChange={abertoAgora => { if (!abertoAgora) onFechar(); }}>
-      <DialogContent className="max-w-lg bg-white p-0 gap-0 max-h-[90vh] overflow-y-auto">
-        <div className="px-4 py-3 border-b border-gray-100">
-          <DialogTitle className="text-[16px] font-semibold text-gray-900">{ROTULO_ESTORNAR_RECEBIMENTO}</DialogTitle>
-          <DialogDescription className="text-[12px] text-gray-500 mt-1">
-            {travado
-              ? MSG_ESTORNO_RECEBIMENTO_RETRY_MESMA_CHAVE
-              : "Desfaz o recebimento original por completo. Isso não apaga o histórico."}
-          </DialogDescription>
+  const botao = "px-6 py-2 rounded-full uppercase tracking-wide disabled:opacity-50";
+  const letraBotao = { fontFamily: "Inter, sans-serif", fontSize: "14px", fontWeight: 600 } as const;
+  const conteudo = (
+    <>
+        <div className="px-5 py-4 border-b border-gray-100">
+          {embutido ? (
+            <h1 className="text-[20px] font-semibold text-gray-900">{ROTULO_ESTORNAR_RECEBIMENTO}</h1>
+          ) : (
+            <DialogTitle className="text-[20px] font-semibold text-gray-900">{ROTULO_ESTORNAR_RECEBIMENTO}</DialogTitle>
+          )}
+          {travado && embutido ? (
+            <p className="text-[13px] text-gray-500 mt-1">{MSG_ESTORNO_RECEBIMENTO_RETRY_MESMA_CHAVE}</p>
+          ) : null}
+          {!embutido ? (
+            <DialogDescription className={travado ? "text-[13px] text-gray-500 mt-1" : "sr-only"}>
+              {travado ? MSG_ESTORNO_RECEBIMENTO_RETRY_MESMA_CHAVE : "Informe a data do estorno deste recebimento."}
+            </DialogDescription>
+          ) : null}
         </div>
         {evento ? (
           <form
-            className="px-4 py-4 space-y-3"
+            className="px-5 py-4 space-y-4"
             onSubmit={eventoForm => {
               eventoForm.preventDefault();
               if (!bloqueadoAlcance) onConfirmar();
             }}
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Info label="Cliente" value={cliente.trim() || "—"} />
-              <Info label="Data do recebimento original" value={formatDateBR(evento.dataLiquidacao)} />
-              <Info label="Conta financeira" value={evento.contaNome.trim() || "—"} />
-              <Info label="Valor total recebido" value={formatarValorOficial(evento.valorMovimentado)} />
-              <Info label="Valor atribuído ao título atual" value={formatarValorOficial(evento.valorAlocadoNesteTitulo)} />
-              <Info label="Parcelas envolvidas" value={rotuloParcelasHistorico(evento.alocacoesDesteTitulo)} />
-            </div>
+            <section className="rounded border border-gray-200 px-4 py-4">
+              <h2 className="mb-4 text-[16px] font-semibold text-[#4ECDC4]">Recebimento original</h2>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <CampoResumo label="Cliente" value={cliente.trim() || "—"} />
+                <CampoResumo label="Data do recebimento" value={formatDateBR(evento.dataLiquidacao)} />
+                <CampoResumo label="Conta" value={evento.contaNome.trim() || "—"} />
+                <CampoResumo label="Parcelas" value={rotuloParcelasHistorico(evento.alocacoesDesteTitulo)} />
+                <CampoResumo label="Valor neste título" value={formatarValorOficial(evento.valorAlocadoNesteTitulo)} />
+              </div>
+              <div className="mt-4 text-right">
+                <div className="text-[12px] text-gray-500">Valor total recebido</div>
+                <div className="text-[22px] font-semibold text-gray-900 tabular-nums">{formatarValorOficial(evento.valorMovimentado)}</div>
+              </div>
+            </section>
             {alcance?.ok === true ? (
-              <div className="text-[12px] text-gray-700 space-y-1">
+              <div className="text-[13px] text-gray-700 space-y-1">
                 {linhasTitulosAlcanceEstorno(alcance.titulos).map(tituloLinha => (
                   <p key={tituloLinha.tituloId}>
                     {tituloLinha.rotulo}
@@ -1693,19 +1784,16 @@ function DialogEstornoRecebimento({
                 ))}
               </div>
             ) : null}
-            {alcance?.ok === true && !variosTitulos ? (
-              <p className="text-[12px] text-gray-700">{MSG_ESTORNO_RECEBIMENTO_SOMENTE_ESTE_TITULO}</p>
-            ) : null}
             {variosTitulos ? (
-              <p className="text-[12px] text-amber-900 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
+              <p className="text-[13px] text-amber-900 bg-amber-50 border border-amber-100 rounded px-3 py-2">
                 {MSG_ESTORNO_RECEBIMENTO_VARIOS_TITULOS}
               </p>
             ) : null}
             {bloqueadoAlcance ? (
-              <p className="text-[12px] text-red-700">{MSG_ESTORNO_RECEBIMENTO_ALCANCE_INCOMPLETO}</p>
+              <p className="text-[13px] text-red-700">{MSG_ESTORNO_RECEBIMENTO_ALCANCE_INCOMPLETO}</p>
             ) : null}
-            <label className="block min-w-0">
-              <span className="block text-[10px] uppercase tracking-wide text-gray-500 mb-1">Data do estorno</span>
+            <label className="block min-w-0 max-w-xs">
+              <span className="block text-[13px] text-gray-600 mb-1">Data do estorno</span>
               <FormInput
                 variant="light"
                 required
@@ -1719,10 +1807,11 @@ function DialogEstornoRecebimento({
             </label>
             {erros.geral ? <p className="text-[12px] text-red-600">{erros.geral}</p> : null}
             {travado ? <p className="text-[12px] text-amber-800">{MSG_ESTORNO_RECEBIMENTO_RESULTADO_DESCONHECIDO}</p> : null}
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="pt-4 flex justify-end gap-3">
               <button
                 type="button"
-                className="h-9 px-3 rounded-lg border border-gray-200 text-[12px] font-medium text-gray-700"
+                className={`${botao} bg-white border border-gray-300 text-gray-800 hover:bg-gray-50`}
+                style={letraBotao}
                 onClick={onFechar}
                 disabled={salvando}
               >
@@ -1731,13 +1820,27 @@ function DialogEstornoRecebimento({
               <button
                 type="submit"
                 disabled={salvando || bloqueadoAlcance}
-                className="h-9 px-3 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50 bg-red-700"
+                className={`${botao} text-white bg-red-700 hover:bg-red-800`}
+                style={letraBotao}
               >
-                {salvando ? "Estornando..." : travado ? "Tentar de novo" : "Continuar"}
+                {salvando ? "Estornando..." : travado ? "Tentar de novo" : "Estornar"}
               </button>
             </div>
           </form>
         ) : null}
+    </>
+  );
+  if (embutido) {
+    return (
+      <div className="bg-white border border-gray-200 rounded shadow-sm">
+        {conteudo}
+      </div>
+    );
+  }
+  return (
+    <Dialog open={aberto} onOpenChange={abertoAgora => { if (!abertoAgora) onFechar(); }}>
+      <DialogContent className="max-w-3xl bg-white p-0 gap-0 max-h-[92vh] overflow-y-auto">
+        {conteudo}
       </DialogContent>
     </Dialog>
   );

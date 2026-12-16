@@ -5,6 +5,7 @@
 
 import { centavosNaProporcao, fromCentavos, toCentavos } from "@shared/financeiroMoeda";
 import {
+  FINANCEIRO_ORIGEM_MANUAL,
   MSG_FIN_PARCELAS_SOMA,
   MSG_FIN_TITULO_CANCELADO,
   MSG_FIN_TITULO_COM_LIQUIDACAO,
@@ -62,6 +63,30 @@ export function parcelaTemRecebimento(
 ): boolean {
   if (parcela.quitada === true) return true;
   return toCentavos(parcela.principalLiquidado ?? 0) > 0;
+}
+
+export const ROTULO_EXCLUIR_LANCAMENTO = "Excluir lançamento";
+
+type LancamentoParaExclusao = {
+  origemTipo: string;
+  estado: "ativo" | "cancelado";
+  parcelas: ReadonlyArray<{ principalLiquidado?: string | number | null; quitada?: boolean | null }>;
+};
+
+function lancamentoManualSemBaixa(entrada: LancamentoParaExclusao): boolean {
+  if (entrada.origemTipo !== FINANCEIRO_ORIGEM_MANUAL) return false;
+  if (entrada.estado === "cancelado") return false;
+  return entrada.parcelas.every(parcela => !parcelaTemRecebimento(parcela));
+}
+
+/** Parcela única criada na mão, sem baixa: o Excluir apaga o lançamento inteiro. */
+export function parcelaUnicaApagaLancamento(entrada: LancamentoParaExclusao): boolean {
+  return entrada.parcelas.length === 1 && lancamentoManualSemBaixa(entrada);
+}
+
+/** Menu "Excluir lançamento": só com duas ou mais parcelas e nenhuma baixa. */
+export function lancamentoPodeSerExcluido(entrada: LancamentoParaExclusao): boolean {
+  return entrada.parcelas.length > 1 && lancamentoManualSemBaixa(entrada);
 }
 
 export function parcelaPodeSerExcluida(entrada: {

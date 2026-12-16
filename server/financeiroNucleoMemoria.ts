@@ -115,6 +115,7 @@ export function criarStore(opts?: { deadlocksRestantes?: number }): FinanceiroNu
       c.banco = patch.banco;
       c.agencia = patch.agencia;
       c.numeroConta = patch.numeroConta;
+      c.fazendaId = patch.fazendaId;
       if (patch.saldoAbertura != null) c.saldoAbertura = patch.saldoAbertura;
       if (patch.dataSaldoAbertura != null) c.dataSaldoAbertura = patch.dataSaldoAbertura;
     },
@@ -220,6 +221,28 @@ export function criarStore(opts?: { deadlocksRestantes?: number }): FinanceiroNu
     },
     async deleteParcela(userId, parcelaId) {
       state.parcelas = state.parcelas.filter(p => !(p.userId === userId && p.id === parcelaId));
+    },
+    async deleteTitulo(userId, tituloId) {
+      state.titulos = state.titulos.filter(t => !(t.userId === userId && t.id === tituloId));
+    },
+    async deleteAlocacoesDasParcelas(userId, parcelaIds) {
+      state.alocacoes = state.alocacoes.filter(a => !(a.userId === userId && parcelaIds.includes(a.parcelaId)));
+    },
+    async deleteMovimentosDasLiquidacoes(userId, liquidacaoIds) {
+      const daLiquidacao = state.movimentos.filter(m => m.userId === userId && m.liquidacaoId != null && liquidacaoIds.includes(m.liquidacaoId));
+      const ids = new Set(daLiquidacao.map(m => m.id));
+      state.movimentos = state.movimentos.filter(m => {
+        if (m.userId !== userId) return true;
+        if (m.liquidacaoId != null && liquidacaoIds.includes(m.liquidacaoId)) return false;
+        if (m.movimentoOriginalId != null && ids.has(m.movimentoOriginalId)) return false;
+        return true;
+      });
+    },
+    async deleteLiquidacoes(userId, ids) {
+      const escolhidas = state.liquidacoes.filter(l => l.userId === userId && ids.includes(l.id));
+      const estornos = new Set(escolhidas.filter(l => l.liquidacaoOriginalId != null).map(l => l.id));
+      state.liquidacoes = state.liquidacoes.filter(l => !(l.userId === userId && estornos.has(l.id)));
+      state.liquidacoes = state.liquidacoes.filter(l => !(l.userId === userId && ids.includes(l.id)));
     },
     async findLiquidacao(userId, liquidacaoId) {
       return state.liquidacoes.find(l => l.id === liquidacaoId && l.userId === userId) ?? null;

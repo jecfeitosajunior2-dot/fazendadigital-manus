@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { useLocation, useParams, useSearch } from "wouter";
 import { Paperclip, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -24,6 +24,17 @@ import {
   idTituloContasAReceber,
   type TituloV2DetalheOficial,
 } from "@/lib/contasAReceberListagem";
+import {
+  FINANCEIRO_CONTAS_A_PAGAR_PATH,
+  contasAPagarFichaPath,
+  contasAPagarParcelaPath,
+  contasAPagarVoltarPath,
+} from "@/lib/contasAPagarListagem";
+import {
+  MSG_DESPESA_FORNECEDOR,
+  categoriasParaDespesa,
+  fornecedoresAtivosDespesa,
+} from "@/lib/contasAPagarDespesa";
 import {
   MSG_NAO_E_CONTA_A_RECEBER,
   MSG_TITULO_NAO_ENCONTRADO,
@@ -97,10 +108,25 @@ function textoData(iso: string | null | undefined): string {
   return `${d}/${mes}/${ano}`;
 }
 
+function lerArquivoEscolhido(evento: ChangeEvent<HTMLInputElement>, aoEscolher: (arquivo: File) => void) {
+  evento.stopPropagation();
+  const input = evento.currentTarget;
+  const arquivo = input.files?.[0] ?? null;
+  try {
+    input.value = "";
+  } catch {
+    // Alguns navegadores recusam limpar o campo no mesmo instante da escolha.
+  }
+  input.blur();
+  if (!arquivo) return;
+  window.setTimeout(() => aoEscolher(arquivo), 0);
+}
+
 export default function ContasAReceberLancamentoPage() {
   const params = useParams<{ id: string }>();
   const search = useSearch();
-  const [, setLocation] = useLocation();
+  const [pathname, setLocation] = useLocation();
+  const ehPagar = pathname.startsWith(FINANCEIRO_CONTAS_A_PAGAR_PATH);
   const tituloId = idTituloContasAReceber(params.id);
   const hojeISO = formatDateInputLocal();
   const consultaBusca = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
@@ -108,14 +134,17 @@ export default function ContasAReceberLancamentoPage() {
   const veioDaFicha = consultaBusca.get("origem") === "ficha";
   consultaBusca.delete("parcela");
   consultaBusca.delete("origem");
+  const fichaPath = ehPagar ? contasAPagarFichaPath : contasAReceberFichaPath;
+  const parcelaPath = ehPagar ? contasAPagarParcelaPath : contasAReceberParcelaPath;
+  const voltarLista = ehPagar ? contasAPagarVoltarPath : contasAReceberVoltarPath;
   const leituraParcela = parcelaOrigem != null && tituloId != null
-    ? contasAReceberParcelaPath(tituloId, parcelaOrigem, consultaBusca.toString())
+    ? parcelaPath(tituloId, parcelaOrigem, consultaBusca.toString())
     : null;
   const voltarPara = leituraParcela != null
     ? `${leituraParcela}${leituraParcela.includes("?") ? "&" : "?"}editar=1`
     : veioDaFicha && tituloId != null
-      ? contasAReceberFichaPath(tituloId, consultaBusca.toString())
-      : contasAReceberVoltarPath(consultaBusca.toString(), hojeISO);
+      ? fichaPath(tituloId, consultaBusca.toString())
+      : voltarLista(consultaBusca.toString(), hojeISO);
   const voltar = () => setLocation(voltarPara);
   const utils = trpc.useUtils();
   const [rateio, setRateio] = useState(false);
@@ -235,14 +264,14 @@ export default function ContasAReceberLancamentoPage() {
       params.delete("parcela");
       params.delete("origem");
       if (abertoPelaFicha && tituloId != null) {
-        setLocation(contasAReceberFichaPath(tituloId, params.toString()));
+        setLocation(fichaPath(tituloId, params.toString()));
         return;
       }
       const destino = salvo.parcelas.find(item => item.id === parcelaOrigem)
         ?? salvo.parcelas.find(item => item.numero === numeroVolta.current)
         ?? salvo.parcelas[0];
       if (destino && tituloId != null) {
-        setLocation(contasAReceberParcelaPath(tituloId, destino.id, params.toString()));
+        setLocation(parcelaPath(tituloId, destino.id, params.toString()));
         return;
       }
       setLocation(voltarPara);
@@ -252,7 +281,10 @@ export default function ContasAReceberLancamentoPage() {
     },
   });
 
-  const categorias = categoriasParaReceita((categoriasQuery.data ?? []) as CategoriaReceitaOpcao[]);
+  const listaCategorias = (categoriasQuery.data ?? []) as CategoriaReceitaOpcao[];
+  const categorias = ehPagar
+    ? categoriasParaDespesa(listaCategorias)
+    : categoriasParaReceita(listaCategorias);
   const centros = ((centrosQuery.data ?? []) as CentroReceitaOpcao[])
     .filter(centro => centro.ativo)
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
@@ -260,7 +292,10 @@ export default function ContasAReceberLancamentoPage() {
     || (fazendasQuery.data ?? []).find(fazenda => fazenda.id === titulo?.fazendaOrigemId)?.nome
     || "—";
   const totalTexto = valorTexto || (titulo ? formatarValorDigitadoDeOficial(titulo.valorOriginal) : "");
-  const pagadores = pagadoresAtivosReceita(pessoasQuery.data ?? []);
+  const pessoasLista = pessoasQuery.data ?? [];
+  const pagadores = ehPagar
+    ? fornecedoresAtivosDespesa(pessoasLista.filter(pessoa => pessoa.tipo === "fornecedor"))
+    : pagadoresAtivosReceita(pessoasLista);
   const opcoesCategoria = categorias.map(categoria => ({
     id: String(categoria.id),
     nome: nomeCategoriaReceita(categoria, (categoriasQuery.data ?? []) as CategoriaReceitaOpcao[]),
@@ -280,7 +315,7 @@ export default function ContasAReceberLancamentoPage() {
       return;
     }
     if (!pessoaId) {
-      setErro(MSG_RECEITA_PAGADOR);
+      setErro(ehPagar ? MSG_DESPESA_FORNECEDOR : MSG_RECEITA_PAGADOR);
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dataCompetencia)) {
@@ -351,8 +386,7 @@ export default function ContasAReceberLancamentoPage() {
     });
   };
 
-  const escolherArquivoDaLinha = async (chave: string, lista: FileList | null) => {
-    const arquivo = lista?.[0];
+  const escolherArquivoDaLinha = async (chave: string, arquivo: File | null) => {
     if (!arquivo) return;
     try {
       const dados = await new Promise<string>((resolve, reject) => {
@@ -393,8 +427,8 @@ export default function ContasAReceberLancamentoPage() {
     corpo = <Aviso texto="Preparando formulário..." />;
   } else if (consulta.isError || !titulo) {
     corpo = <Aviso texto={MSG_TITULO_NAO_ENCONTRADO} />;
-  } else if (titulo.tipo !== "receber") {
-    corpo = <Aviso texto={MSG_NAO_E_CONTA_A_RECEBER} />;
+  } else if (ehPagar ? titulo.tipo !== "pagar" : titulo.tipo !== "receber") {
+    corpo = <Aviso texto={ehPagar ? "Este registro não é uma conta a pagar." : MSG_NAO_E_CONTA_A_RECEBER} />;
   } else {
     const travado = titulo.parcelas.some(parcela => parcelaTemRecebimento(parcela));
     const primeiraParcela = [...titulo.parcelas].sort((a, b) => a.numero - b.numero)[0];
@@ -406,7 +440,7 @@ export default function ContasAReceberLancamentoPage() {
     const opcaoUnica = textoParcelamento === "1x" ? "1" : "avista";
     const opcoesCliente = pagadores.map(pessoa => ({ id: String(pessoa.id), nome: pessoa.nome }));
     if (pessoaId && !opcoesCliente.some(opcao => opcao.id === pessoaId)) {
-      opcoesCliente.unshift({ id: pessoaId, nome: titulo.contraparteNomeSnapshot || "Cliente" });
+      opcoesCliente.unshift({ id: pessoaId, nome: titulo.contraparteNomeSnapshot || (ehPagar ? "Fornecedor" : "Cliente") });
     }
     const opcoesFazenda = fazendasParaLancamento(fazendasQuery.data ?? []).map(fazenda => ({
       id: String(fazenda.id),
@@ -427,7 +461,7 @@ export default function ContasAReceberLancamentoPage() {
             Informações do lançamento
           </h2>
           <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_180px]">
-            <Campo label="Cliente" erro={erro === MSG_RECEITA_PAGADOR ? erro : undefined}>
+            <Campo label={ehPagar ? "Fornecedor" : "Cliente"} erro={erro === (ehPagar ? MSG_DESPESA_FORNECEDOR : MSG_RECEITA_PAGADOR) ? erro : undefined}>
               {travado ? <CaixaTravada texto={titulo.contraparteNomeSnapshot || "—"} /> : (
                 <CampoBusca required value={pessoaId} placeholder="Digite o nome" opcoes={opcoesCliente} onChange={setPessoaId} />
               )}
@@ -625,51 +659,59 @@ export default function ContasAReceberLancamentoPage() {
           <div className="space-y-3">
             {anexos.map((linha, indice) => (
               <div key={linha.chave} className="flex flex-wrap items-end gap-3">
-                {linha.storagePath ? (
-                  <div className="inline-flex h-[34px] max-w-full items-center gap-2 rounded border border-gray-200 bg-white px-3 text-[13px] text-gray-800">
-                    <Paperclip className="h-4 w-4 shrink-0" style={{ color: FD_PRIMARY }} aria-hidden="true" />
-                    <a
-                      href={linha.storagePath}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="max-w-[240px] truncate font-semibold hover:underline"
-                      style={{ color: FD_PRIMARY }}
-                    >
-                      {linha.nome}{linha.tamanho != null ? ` (${textoTamanhoAnexo(linha.tamanho)})` : ""}
-                    </a>
+                <div className="relative h-[34px] max-w-full">
+                  {linha.storagePath ? (
+                    <div className="inline-flex h-[34px] max-w-full items-center gap-2 rounded border border-gray-200 bg-white px-3 text-[13px] text-gray-800">
+                      <Paperclip className="h-4 w-4 shrink-0" style={{ color: FD_PRIMARY }} aria-hidden="true" />
+                      <a
+                        href={linha.storagePath}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="max-w-[240px] truncate font-semibold hover:underline"
+                        style={{ color: FD_PRIMARY }}
+                      >
+                        {linha.nome}{linha.tamanho != null ? ` (${textoTamanhoAnexo(linha.tamanho)})` : ""}
+                      </a>
+                      <button
+                        type="button"
+                        aria-label={`Tirar arquivo ${linha.nome}`}
+                        className="text-gray-500 hover:text-gray-800"
+                        onClick={() => setAnexos(atual => atual.map(item => item.chave === linha.chave ? { ...item, nome: "", storagePath: "", tamanho: null } : item))}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : (
                     <button
                       type="button"
-                      aria-label={`Tirar arquivo ${linha.nome}`}
-                      className="text-gray-500 hover:text-gray-800"
-                      onClick={() => setAnexos(atual => atual.map(item => item.chave === linha.chave ? { ...item, nome: "", storagePath: "", tamanho: null } : item))}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                ) : (
-                  <label
-                    className={`inline-flex h-[34px] items-center gap-2 rounded border border-gray-200 bg-white px-3 text-[13px] font-semibold ${guardarAnexo.isPending ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
-                    style={{ color: FD_PRIMARY }}
-                  >
-                    <Paperclip className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    Escolher arquivo
-                    <input
-                      type="file"
-                      accept="application/pdf,image/jpeg,image/png,image/webp"
-                      className="sr-only"
                       disabled={guardarAnexo.isPending}
-                      onChange={evento => {
-                        void escolherArquivoDaLinha(linha.chave, evento.target.files);
-                        evento.target.value = "";
-                      }}
-                    />
-                  </label>
-                )}
+                      className="inline-flex h-[34px] items-center gap-2 rounded border border-gray-200 bg-white px-3 text-[13px] font-semibold disabled:opacity-50"
+                      style={{ color: FD_PRIMARY }}
+                      onClick={() => document.getElementById(`anexo-lancamento-${linha.chave}`)?.click()}
+                    >
+                      <Paperclip className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      Escolher arquivo
+                    </button>
+                  )}
+                  <input
+                    id={`anexo-lancamento-${linha.chave}`}
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                    tabIndex={-1}
+                    className="absolute h-0 w-0 opacity-0"
+                    disabled={guardarAnexo.isPending}
+                    onChange={evento => lerArquivoEscolhido(evento, arquivo => {
+                      void escolherArquivoDaLinha(linha.chave, arquivo);
+                    })}
+                  />
+                </div>
                 <div className="w-[220px] max-w-full">
                   {indice === 0 ? (
                     <Campo label="Tipo de anexo">
                       <FormSelect
                         variant="light"
+                        modal={false}
+                        side="top"
                         value={linha.tipo || "outros"}
                         onChange={tipo => setAnexos(atual => atual.map(item => item.chave === linha.chave ? { ...item, tipo } : item))}
                       >
@@ -681,6 +723,8 @@ export default function ContasAReceberLancamentoPage() {
                   ) : (
                     <FormSelect
                       variant="light"
+                      modal={false}
+                      side="top"
                       value={linha.tipo || "outros"}
                       onChange={tipo => setAnexos(atual => atual.map(item => item.chave === linha.chave ? { ...item, tipo } : item))}
                     >

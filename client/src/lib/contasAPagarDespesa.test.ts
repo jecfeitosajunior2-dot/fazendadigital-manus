@@ -11,18 +11,21 @@ import {
   MSG_DESPESA_DATA,
   MSG_DESPESA_DESCRICAO,
   MSG_DESPESA_FORNECEDOR,
-  MSG_DESPESA_SEM_CAIXA,
   aplicarModalidadeDespesa,
+  FINANCEIRO_CONTAS_A_PAGAR_NOVA_PATH,
+  caminhoNovaDespesa,
+  caminhoNovaFazendaDespesa,
   caminhoNovoFornecedorDespesa,
   fornecedoresAtivosDespesa,
   rascunhoDespesaVazio,
   validarDespesaManual,
 } from "./contasAPagarDespesa";
-import { FINANCEIRO_CONTAS_A_PAGAR_PATH } from "./contasAPagarListagem";
 import { FINANCEIRO_PESSOAS_PATH } from "./pessoasListagem";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const page = readFileSync(resolve(here, "../pages/ContasAPagarPage.tsx"), "utf8");
+const lista = readFileSync(resolve(here, "../pages/ContasAPagarPage.tsx"), "utf8");
+const cadastro = readFileSync(resolve(here, "../pages/ContasAPagarNovaPage.tsx"), "utf8");
+const app = readFileSync(resolve(here, "../App.tsx"), "utf8");
 const detalhe = readFileSync(resolve(here, "../pages/ContasAPagarDetalhePage.tsx"), "utf8");
 const nucleo = readFileSync(resolve(here, "../../../server/financeiroNucleo.ts"), "utf8");
 const compra = readFileSync(resolve(here, "../../../server/compraInsumos.ts"), "utf8");
@@ -65,7 +68,6 @@ describe("contasAPagarDespesa — cadastro manual", () => {
         parcelas: [{ numero: 1, vencimento: "2026-03-10", valorOriginal: 3000 }],
       },
     });
-    expect(MSG_DESPESA_SEM_CAIXA).toMatch(/caixa/i);
   });
 
   it("recusa valor inválido, fornecedor inexistente e data vazia", () => {
@@ -153,17 +155,43 @@ describe("contasAPagarDespesa — cadastro manual", () => {
   it("fornecedores ativos e atalho de Pessoas", () => {
     expect(fornecedoresAtivosDespesa(fornecedores).map(p => p.id)).toEqual([7]);
     expect(caminhoNovoFornecedorDespesa()).toContain(FINANCEIRO_PESSOAS_PATH);
-    expect(caminhoNovoFornecedorDespesa()).toContain(encodeURIComponent(FINANCEIRO_CONTAS_A_PAGAR_PATH));
+    expect(caminhoNovoFornecedorDespesa()).toContain(encodeURIComponent(FINANCEIRO_CONTAS_A_PAGAR_NOVA_PATH));
+    expect(caminhoNovaDespesa("?mes=2026-12&q=racao")).toBe("/financeiro/contas-a-pagar/nova?mes=2026-12&q=racao");
+    expect(caminhoNovaDespesa()).toBe(FINANCEIRO_CONTAS_A_PAGAR_NOVA_PATH);
+    expect(caminhoNovaFazendaDespesa()).toContain("/fazendas/cadastro?retorno=");
+    expect(caminhoNovaFazendaDespesa()).toContain(encodeURIComponent(FINANCEIRO_CONTAS_A_PAGAR_NOVA_PATH));
   });
 
-  it("a lista cadastra pelo V2 e o detalhe continua pagando e estornando", () => {
-    expect(page).toContain("titulosCreateManual");
-    expect(page).toContain("idempotencyKey");
-    expect(page).toContain("novaChaveIdempotenciaTituloManual");
-    expect(page).toContain("Nova despesa");
-    expect(page).toContain("MSG_DESPESA_SEM_CAIXA");
-    expect(page).not.toContain("liquidacaoPagar");
-    expect(page).not.toContain("trpc.financeiro.");
+  it("o cadastro fica numa tela própria e o detalhe continua pagando e estornando", () => {
+    expect(cadastro).toContain("titulosCreateManual");
+    expect(cadastro).toContain("idempotencyKey");
+    expect(cadastro).toContain("novaChaveIdempotenciaTituloManual");
+    expect(cadastro).toContain("Cadastrar Despesa");
+    expect(cadastro).toContain("CampoBusca");
+    expect(cadastro).toContain("CampoValor");
+    expect(cadastro).toContain("Digite o nome");
+    expect(cadastro).toContain("Digite a fazenda");
+    expect(cadastro).toContain("Cadastrar fazenda");
+    expect(cadastro).toContain("À vista");
+    expect(cadastro).toContain("Habilitar rateio");
+    expect(cadastro).toContain("Forma de pagamento");
+    expect(cadastro).toContain("Conta de pagamento");
+    expect(cadastro).toContain("titulosApropriar");
+    expect(cadastro).toContain("Anexo");
+    expect(cadastro).toContain("receitaAnexoGuardar");
+    expect(cadastro).not.toContain("A despesa entra");
+    expect(cadastro).toContain("Voltar");
+    expect(cadastro).toContain("contasAPagarVoltarPath(search, hojeISO)");
+    expect(cadastro).not.toContain("contasAPagarDetalhePath");
+    expect(cadastro).not.toContain("liquidacaoPagar");
+    expect(cadastro).not.toContain("trpc.financeiro.");
+    expect(cadastro).not.toContain('role="dialog"');
+    expect(lista).toContain("Nova despesa");
+    expect(lista).toContain("caminhoNovaDespesa");
+    expect(lista).not.toContain("titulosCreateManual");
+    expect(app.indexOf("path={FINANCEIRO_CONTAS_A_PAGAR_NOVA_PATH}")).toBeLessThan(
+      app.indexOf('path={`${FINANCEIRO_CONTAS_A_PAGAR_PATH}/:id`}'),
+    );
     expect(detalhe).toContain("liquidacaoPagar");
     expect(detalhe).toContain("liquidacaoEstornar");
     expect(detalhe).toContain("titulosDefinirParcelas");

@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  BANCOS_CONTA_V2,
   FINANCEIRO_CONTAS_V2_PATH,
   MSG_CONTA_V2_DATA,
   MSG_CONTA_V2_NOME,
@@ -13,6 +14,7 @@ import {
   MSG_SEM_CONTA_V2_ATIVA,
   contasVisiveisParaUsuario,
   deveOrientarCadastroContaV2,
+  opcoesBancoContaV2,
   parseSaldoAberturaContaV2,
   rotuloSituacaoContaV2,
   rotuloTipoContaV2,
@@ -23,6 +25,8 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const page = readFileSync(resolve(here, "../pages/ContasFinanceirasV2Page.tsx"), "utf8");
+const extratoPage = readFileSync(resolve(here, "../pages/ContasFinanceirasV2ExtratoPage.tsx"), "utf8");
+const cadastro = readFileSync(resolve(here, "../pages/ContasFinanceirasV2CadastroPage.tsx"), "utf8");
 const detalhe = readFileSync(resolve(here, "../pages/ContasAPagarDetalhePage.tsx"), "utf8");
 const lista = readFileSync(resolve(here, "../pages/ContasAPagarPage.tsx"), "utf8");
 const app = readFileSync(resolve(here, "../App.tsx"), "utf8");
@@ -81,6 +85,7 @@ describe("contasFinanceirasV2 — apresentação e validação", () => {
         banco: "Sicoob",
         agencia: null,
         numeroConta: null,
+        fazendaId: null,
       },
     });
     expect(validarCadastroContaV2({
@@ -92,6 +97,36 @@ describe("contasFinanceirasV2 — apresentação e validação", () => {
       ok: true,
       payload: { tipo: "caixa", saldoAbertura: 0 },
     });
+    expect(BANCOS_CONTA_V2).toContain("Sicoob");
+    expect(BANCOS_CONTA_V2).toContain("Banco do Brasil");
+    expect(new Set(BANCOS_CONTA_V2).size).toBe(BANCOS_CONTA_V2.length);
+    expect(cadastro).toContain("Selecione o banco");
+    expect(cadastro).toContain("opcoesBancoContaV2");
+    expect(cadastro).toContain("CampoValor");
+    expect(cadastro).toContain("ROTULO_CONTA_DA_EMPRESA");
+    expect(cadastro).toContain("180px");
+    expect(opcoesBancoContaV2("")).toEqual([...BANCOS_CONTA_V2]);
+    expect(opcoesBancoContaV2("Cooperativa da vila")[0]).toBe("Cooperativa da vila");
+    expect(validarCadastroContaV2({
+      nome: "Conta da sede",
+      tipo: "conta_corrente",
+      saldoAbertura: "0,00",
+      dataSaldoAbertura: "2026-12-06",
+      fazendaId: "4",
+    }).ok && validarCadastroContaV2({
+      nome: "Conta da sede",
+      tipo: "conta_corrente",
+      saldoAbertura: "0,00",
+      dataSaldoAbertura: "2026-12-06",
+      fazendaId: "4",
+    })).toMatchObject({ ok: true, payload: { fazendaId: 4 } });
+    expect(validarCadastroContaV2({
+      nome: "Conta da sede",
+      tipo: "conta_corrente",
+      saldoAbertura: "0,00",
+      dataSaldoAbertura: "2026-12-06",
+      fazendaId: "abc",
+    }).ok).toBe(false);
     expect(rotuloTipoContaV2("conta_corrente")).toBe("Conta corrente");
     expect(rotuloTipoContaV2("caixa")).toBe("Caixa");
   });
@@ -151,8 +186,15 @@ describe("contasFinanceirasV2 — tela e separação do legado", () => {
     expect(app).toContain('path="/financeiro/contas"');
     expect(app).toContain("RedirectTo to={FINANCEIRO_CONTAS_V2_PATH}");
     expect(page).toContain("financeiroV2.contasList");
-    expect(page).toContain("financeiroV2.contasGet");
-    expect(page).toContain("financeiroV2.contasCreate");
+    expect(page).toContain("caminhoExtratoContaV2");
+    expect(extratoPage).toContain("financeiroV2.movimentosExtrato");
+    expect(app).toContain("ContasFinanceirasV2ExtratoPage");
+    expect(page).toContain("FINANCEIRO_CONTAS_V2_NOVA_PATH");
+    expect(cadastro).toContain("financeiroV2.contasCreate");
+    expect(cadastro).toContain("financeiroV2.contasGet");
+    expect(cadastro).toContain("Cadastrar conta");
+    expect(cadastro).toContain("Editar conta");
+    expect(app).toContain("ContasFinanceirasV2CadastroPage");
     expect(page).toContain("financeiroV2.contasInativar");
     expect(page).not.toContain("trpc.financeiro.");
     expect(page).not.toContain("listContas");
@@ -185,8 +227,8 @@ describe("contasFinanceirasV2 — tela e separação do legado", () => {
     expect(page).toContain("MSG_NENHUMA_CONTA_V2");
     expect(page).toContain("contasInativar");
     expect(page).toContain("contasReativar");
-    expect(page).toContain("contasUpdate");
-    expect(page).toContain("movimentosExtrato");
+    expect(cadastro).toContain("contasUpdate");
+    expect(extratoPage).toContain("movimentosExtrato");
     expect(page).toContain("transferenciaCreate");
     expect(page).not.toContain("deleteConta");
     expect(page).not.toContain("trpc.financeiro.");

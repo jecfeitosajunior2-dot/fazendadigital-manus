@@ -515,25 +515,25 @@ const animaisListInput = z.object({
 
 /** Fazendas do titular lidas no MySQL. O arquivo local não substitui o banco. */
 async function loadFazendasUsuarioParaOperacao(userId: number): Promise<Array<{ id: number; nome: string }>> {
-  const rows = await db
-    .select({ id: fazendas.id, nome: fazendas.nome })
-    .from(fazendas)
-    .where(eq(fazendas.userId, userId));
-  return rows
-    .map(f => ({ id: f.id, nome: String(f.nome || "").trim() }))
-    .filter(f => f.nome);
+    const rows = await db
+      .select({ id: fazendas.id, nome: fazendas.nome })
+      .from(fazendas)
+      .where(eq(fazendas.userId, userId));
+    return rows
+      .map(f => ({ id: f.id, nome: String(f.nome || "").trim() }))
+      .filter(f => f.nome);
 }
 
 async function loadPastosUsuarioParaOperacao(
   userId: number,
 ): Promise<Array<{ id: number; nome: string; fazendaId: number | null }>> {
-  const rows = await db
-    .select({ id: pastos.id, nome: pastos.nome, fazendaId: pastos.fazendaId })
-    .from(pastos)
-    .where(eq(pastos.userId, userId));
-  return rows
-    .map(p => ({ id: p.id, nome: String(p.nome || "").trim(), fazendaId: p.fazendaId ?? null }))
-    .filter(p => p.nome);
+    const rows = await db
+      .select({ id: pastos.id, nome: pastos.nome, fazendaId: pastos.fazendaId })
+      .from(pastos)
+      .where(eq(pastos.userId, userId));
+    return rows
+      .map(p => ({ id: p.id, nome: String(p.nome || "").trim(), fazendaId: p.fazendaId ?? null }))
+      .filter(p => p.nome);
 }
 
 async function loadDadosDropdownModeloAnimais(
@@ -561,10 +561,10 @@ async function loadDadosDropdownModeloAnimais(
     );
   }
 
-  const lotesAtivos = await db
+    const lotesAtivos = await db
     .select({ nome: lotes.nome, fazendaId: lotes.fazendaId })
-    .from(lotes)
-    .where(and(eq(lotes.userId, userId), eq(lotes.ativo, true)));
+      .from(lotes)
+      .where(and(eq(lotes.userId, userId), eq(lotes.ativo, true)));
   const nomesLotes = lotesAtivos
     .filter((lote) => !permitidas || (lote.fazendaId != null && permitidas.has(Number(lote.fazendaId))))
     .map(l => String(l.nome || "").trim())
@@ -578,20 +578,20 @@ async function loadLotesUsuarioParaOperacao(userId: number): Promise<{
   loteInativoSet: Set<string>;
   lotes: Array<{ id: number; nome: string; fazendaId: number | null; ativo: boolean }>;
 }> {
-  const todosLotes = await db
+    const todosLotes = await db
     .select({ id: lotes.id, nome: lotes.nome, ativo: lotes.ativo, fazendaId: lotes.fazendaId })
-    .from(lotes)
-    .where(eq(lotes.userId, userId));
+      .from(lotes)
+      .where(eq(lotes.userId, userId));
   const detalhes = todosLotes.map((lote) => ({
     id: lote.id,
     nome: String(lote.nome || "").trim(),
     fazendaId: lote.fazendaId ?? null,
     ativo: Boolean(lote.ativo),
   })).filter((lote) => lote.nome);
-  const loteNomeParaId = new Map(
+    const loteNomeParaId = new Map(
     detalhes.filter((lote) => lote.ativo).map((lote) => [lote.nome.toLowerCase(), lote.id]),
-  );
-  const loteInativoSet = new Set(
+    );
+    const loteInativoSet = new Set(
     detalhes.filter((lote) => !lote.ativo).map((lote) => lote.nome.toLowerCase()),
   );
   return { loteNomeParaId, loteInativoSet, lotes: detalhes };
@@ -1191,7 +1191,7 @@ const animaisRouter = router({
       }
       const marcas = [...new Set(visiveis.animais.map(r => (r.marca || "").trim()).filter(Boolean))]
         .sort((a, b) => a.localeCompare(b, "pt-BR"));
-      return marcas;
+    return marcas;
     } catch (error) {
       if (error instanceof TRPCError) throw error;
       if (isDatabaseUnavailable(error)) recusarAnimalSemMysql();
@@ -1684,7 +1684,7 @@ const animaisRouter = router({
           .from(animais)
           .where(and(
             eq(animais.userId, titular),
-            sql`TRIM(${animais.brincoEletronico}) = ${rfid}`,
+              sql`TRIM(${animais.brincoEletronico}) = ${rfid}`,
           ));
         const lotesConta = await db.select({
           id: lotes.id,
@@ -3275,10 +3275,10 @@ const lotesRouter = router({
           .where(and(eq(pastos.id, input.pastoId), eq(pastos.userId, titular)))
           .limit(1);
         if (!pasto || !fazendaDoLoteLiberada(contexto, pasto.fazendaId)) return [];
-        const lotesList = await db.select().from(lotes).where(
+      const lotesList = await db.select().from(lotes).where(
           and(eq(lotes.pastoAtualId, input.pastoId), eq(lotes.userId, titular))
-        );
-        return Promise.all(lotesList.map(enrichLote));
+      );
+      return Promise.all(lotesList.map(enrichLote));
       } catch (error) {
         if (error instanceof TRPCError) throw error;
         if (isDatabaseUnavailable(error)) recusarLoteSemMysql();
@@ -3296,12 +3296,12 @@ const lotesRouter = router({
           .where(and(eq(lotes.id, input.loteId), eq(lotes.userId, titular)))
           .limit(1);
         if (!lote || !fazendaDoLoteLiberada(contexto, lote.fazendaId)) return [];
-        const rows = await db.select().from(lotePastoMovimentacoes).where(
+      const rows = await db.select().from(lotePastoMovimentacoes).where(
           and(eq(lotePastoMovimentacoes.loteId, input.loteId), eq(lotePastoMovimentacoes.userId, titular))
-        ).orderBy(desc(lotePastoMovimentacoes.dataEntrada));
-        const pastoIds = [...new Set(rows.flatMap(r => [r.pastoOrigemId, r.pastoDestinoId].filter(Boolean) as number[]))];
+      ).orderBy(desc(lotePastoMovimentacoes.dataEntrada));
+      const pastoIds = [...new Set(rows.flatMap(r => [r.pastoOrigemId, r.pastoDestinoId].filter(Boolean) as number[]))];
         const pastoMap = new Map<number, { nome: string; fazendaId: number | null }>();
-        if (pastoIds.length) {
+      if (pastoIds.length) {
           const pastosRows = await db.select({ id: pastos.id, nome: pastos.nome, fazendaId: pastos.fazendaId }).from(pastos)
             .where(and(inArray(pastos.id, pastoIds), eq(pastos.userId, titular)));
           pastosRows.forEach(p => { pastoMap.set(p.id, { nome: p.nome, fazendaId: p.fazendaId ?? null }); });
@@ -3315,7 +3315,7 @@ const lotesRouter = router({
             contexto.identidade.papel === "principal",
           )) return [];
           return [{
-            ...r,
+        ...r,
             pastoOrigemNome: origem?.nome ?? null,
             pastoDestinoNome: destino?.nome ?? null,
           }];
@@ -3499,10 +3499,10 @@ const lotesRouter = router({
       } catch (error) {
         if (error instanceof TRPCError) throw error;
         if (isDatabaseUnavailable(error)) {
-          throw new TRPCError({
+            throw new TRPCError({
             code: "INTERNAL_SERVER_ERROR",
             message: "Banco de dados indisponível.",
-          });
+            });
         }
         throw error;
       }
@@ -3591,7 +3591,7 @@ const lotesRouter = router({
     .input(z.object({ animalIds: z.array(z.number()) }))
     .query(async ({ ctx, input }) => {
       try {
-        if (input.animalIds.length === 0) return {} as Record<number, string>;
+      if (input.animalIds.length === 0) return {} as Record<number, string>;
         const contexto = await contextoConsultaLote(ctx.user, "lotes.visualizar");
         const titular = contexto.identidade.titularUserId;
         const visiveis = await db.select({ id: animais.id, fazendaId: animais.fazendaId }).from(animais)
@@ -3600,21 +3600,21 @@ const lotesRouter = router({
           .filter((animal) => fazendaDoLoteLiberada(contexto, animal.fazendaId))
           .map((animal) => animal.id);
         if (ids.length === 0) return {} as Record<number, string>;
-        const rows = await db.select({
-          animalId: animalLoteMovimentacoes.animalId,
-          dataMovimentacao: animalLoteMovimentacoes.dataMovimentacao,
+      const rows = await db.select({
+        animalId: animalLoteMovimentacoes.animalId,
+        dataMovimentacao: animalLoteMovimentacoes.dataMovimentacao,
           fazendaId: animalLoteMovimentacoes.fazendaId,
           fazendaOrigemId: animalLoteMovimentacoes.fazendaOrigemId,
-        })
-          .from(animalLoteMovimentacoes)
-          .where(and(
+      })
+        .from(animalLoteMovimentacoes)
+        .where(and(
             eq(animalLoteMovimentacoes.userId, titular),
             inArray(animalLoteMovimentacoes.animalId, ids),
-          ))
-          .orderBy(desc(animalLoteMovimentacoes.dataMovimentacao), desc(animalLoteMovimentacoes.createdAt));
+        ))
+        .orderBy(desc(animalLoteMovimentacoes.dataMovimentacao), desc(animalLoteMovimentacoes.createdAt));
 
-        const map: Record<number, string> = {};
-        for (const r of rows) {
+      const map: Record<number, string> = {};
+      for (const r of rows) {
           if (map[r.animalId]) continue;
           if (!eventoHistoricoVisivel(
             { fazendaOrigemId: r.fazendaOrigemId, fazendaDestinoId: r.fazendaId },
@@ -3622,8 +3622,8 @@ const lotesRouter = router({
             contexto.identidade.papel === "principal",
           )) continue;
           map[r.animalId] = r.dataMovimentacao;
-        }
-        return map;
+      }
+      return map;
       } catch (error) {
         if (error instanceof TRPCError) throw error;
         if (isDatabaseUnavailable(error)) recusarLoteSemMysql();
@@ -3793,7 +3793,7 @@ const lotesRouter = router({
           throw new TRPCError({ code: "NOT_FOUND", message: "Lote não encontrado." });
         }
         if (avaliacao.situacao === "bloqueado_animais") {
-          throw new TRPCError({
+        throw new TRPCError({
             code: "PRECONDITION_FAILED",
             message: mensagemExclusaoLoteBloqueada(avaliacao.nomeLote, avaliacao.qtdAnimais),
           });
@@ -4340,8 +4340,8 @@ const saudeRouter = router({
         });
         if (!resultado.ok) throw erroLancamentoSanidade(resultado);
         return { success: true as const, id: resultado.id };
-      } catch (error) {
-        if (error instanceof TRPCError) throw error;
+        } catch (error) {
+          if (error instanceof TRPCError) throw error;
         if (error instanceof ConflitoSanidadeEstoque) {
           throw new TRPCError({ code: "CONFLICT", message: error.message });
         }
@@ -4456,10 +4456,10 @@ const reproducaoRouter = router({
       try {
         await updateLocalFazenda(resultado.titularUserId, input.fazendaId, {
           configReproPipeline: resultado.serializado,
-        });
-      } catch (mirrorError) {
-        console.warn("[repro.updatePipelineConfig] Espelho local não gravado:", mirrorError);
-      }
+          });
+        } catch (mirrorError) {
+          console.warn("[repro.updatePipelineConfig] Espelho local não gravado:", mirrorError);
+        }
       return { success: true as const, config: resultado.config };
     }),
 
@@ -4603,7 +4603,7 @@ const reproducaoRouter = router({
           console.warn("[reproducao.create] espelho fora do MySQL", error);
         }
       }
-      return {
+          return {
         success: true as const,
         id: coletivo.id,
         espelhosMatriz: coletivo.espelhosMatriz,
@@ -5234,9 +5234,9 @@ const maquinasRouter = router({
       const gravado = await maquinasOperacao.criar(sessaoMaquina(ctx.user, "maquinas.criar"), row);
       try {
         await updateLocalMaquina(gravado.userId, gravado.id, { ...row, userId: gravado.userId });
-      } catch (mirrorError) {
-        console.warn("[maquinas.create] Espelho local não gravado:", mirrorError);
-      }
+          } catch (mirrorError) {
+            console.warn("[maquinas.create] Espelho local não gravado:", mirrorError);
+          }
       return { success: true, id: gravado.id };
     }),
 
@@ -5362,14 +5362,14 @@ const maquinasRouter = router({
     .input(z.object({ id: z.number() }))
     .mutation(async ({ ctx, input }) => {
       const gravado = await maquinasOperacao.inativar(sessaoMaquina(ctx.user, "maquinas.inativar"), input.id);
-      try {
-        await updateLocalMaquina(ctx.user.id, input.id, {
-          status: "inativo",
-          dataDesativacao: new Date().toISOString().slice(0, 10),
-        });
-      } catch (mirrorError) {
-        console.warn("[maquinas.inativar] Espelho local não gravado:", mirrorError);
-      }
+        try {
+          await updateLocalMaquina(ctx.user.id, input.id, {
+            status: "inativo",
+            dataDesativacao: new Date().toISOString().slice(0, 10),
+          });
+        } catch (mirrorError) {
+          console.warn("[maquinas.inativar] Espelho local não gravado:", mirrorError);
+        }
       return gravado;
     }),
 
@@ -5379,9 +5379,9 @@ const maquinasRouter = router({
       const gravado = await maquinasOperacao.reativar(sessaoMaquina(ctx.user, "maquinas.inativar"), input.id);
       try {
         await updateLocalMaquina(ctx.user.id, input.id, { status: "ativo", dataDesativacao: null });
-      } catch (mirrorError) {
-        console.warn("[maquinas.reativar] Espelho local não gravado:", mirrorError);
-      }
+        } catch (mirrorError) {
+          console.warn("[maquinas.reativar] Espelho local não gravado:", mirrorError);
+        }
       return gravado;
     }),
 
@@ -5389,11 +5389,11 @@ const maquinasRouter = router({
     .input(z.object({ id: z.number() }))
     .mutation(async ({ ctx, input }) => {
       const gravado = await maquinasOperacao.excluir(sessaoMaquina(ctx.user, "maquinas.inativar"), input.id);
-      try {
-        await deleteLocalMaquina(ctx.user.id, input.id);
-      } catch (mirrorError) {
-        console.warn("[maquinas.delete] Espelho local não removido:", mirrorError);
-      }
+        try {
+          await deleteLocalMaquina(ctx.user.id, input.id);
+        } catch (mirrorError) {
+          console.warn("[maquinas.delete] Espelho local não removido:", mirrorError);
+        }
       return gravado;
     }),
 
@@ -5779,10 +5779,10 @@ const maquinasRouter = router({
       for (const id of gravado.ids) {
         try {
           await updateLocalMaquina(ctx.user.id, id, { id, userId: gravado.userId, fazendaId: input.fazendaId });
-        } catch (mirrorError) {
-          console.warn("[maquinas.importar] Espelho local não gravado:", mirrorError);
-        }
-      }
+              } catch (mirrorError) {
+                console.warn("[maquinas.importar] Espelho local não gravado:", mirrorError);
+              }
+            }
       return {
         total: gravado.total,
         importados: gravado.importados,
@@ -5915,13 +5915,13 @@ const abastecimentosRouter = router({
 
   estornar: protectedProcedure
     .input(z.object({
-      id: z.number(),
-      motivo: z.string().trim().min(1).max(255).optional(),
+        id: z.number(),
+        motivo: z.string().trim().min(1).max(255).optional(),
     }))
     .mutation(({ ctx, input }) =>
       abastecimentosOperacao.estornar(
         sessaoAbastecimento(ctx.user, "abastecimentos.estornar"),
-        input.id,
+            input.id,
         (input.motivo ?? "").trim() || MOTIVO_ESTORNO_ABASTECIMENTO,
         ctx.user.name?.trim() || `user-${ctx.user.id}`,
       ),
@@ -6298,7 +6298,7 @@ async function aplicarBaixaEstoquePecasManutencao(
 
 function aplicarBaixaEstoqueLocalPendente(pendenteLocal: Map<number, number>) {
   if (pendenteLocal.size === 0) return;
-  throw new TRPCError({
+      throw new TRPCError({
     code: "PRECONDITION_FAILED",
     message: "O banco de dados está indisponível. Nenhum saldo foi consultado ou alterado.",
   });
@@ -6572,20 +6572,20 @@ const manutencoesRouter = router({
         return await manutencoesOperacao.criar(
           sessaoManutencao(ctx.user, "manutencoes.criar"),
           {
-            maquinaId: rest.maquinaId,
-            tipo: rest.tipo,
-            descricao: rest.descricao,
-            data,
-            horimetro: rest.horimetro,
-            proximaManutencao: proximaManutencao || undefined,
-            prestadorNome: rest.prestadorNome,
-            prestadorContato: rest.prestadorContato,
+          maquinaId: rest.maquinaId,
+          tipo: rest.tipo,
+          descricao: rest.descricao,
+          data,
+          horimetro: rest.horimetro,
+          proximaManutencao: proximaManutencao || undefined,
+          prestadorNome: rest.prestadorNome,
+          prestadorContato: rest.prestadorContato,
             prestadorPessoaId: rest.prestadorPessoaId,
             tipoExecucao: rest.tipoExecucao,
             valorMaoObra: valorMaoObraOficial,
-            observacoes: rest.observacoes,
-            pecas: pecasResolvidas,
-            pecasOficina,
+          observacoes: rest.observacoes,
+          pecas: pecasResolvidas,
+          pecasOficina,
             chaveOperacao,
             registradoPor: ctx.user.name?.trim() || `user-${ctx.user.id}`,
           },
@@ -6613,17 +6613,17 @@ const manutencoesRouter = router({
           sessaoManutencao(ctx.user, "manutencoes.editar"),
           id,
           {
-            maquinaId: rest.maquinaId,
-            tipo: rest.tipo,
+              maquinaId: rest.maquinaId,
+              tipo: rest.tipo,
             descricao: rest.descricao,
-            data,
+              data,
             horimetro: rest.horimetro,
             proximaManutencao: proximaManutencao || undefined,
             prestadorNome: rest.prestadorNome,
             prestadorContato: rest.prestadorContato,
             prestadorPessoaId: rest.prestadorPessoaId,
             tipoExecucao: rest.tipoExecucao,
-            valorMaoObra: valorMaoObraOficial,
+        valorMaoObra: valorMaoObraOficial,
             observacoes: rest.observacoes,
             pecas: pecasEstoqueInput.map(peca => ({
               estoqueId: Number(peca.estoqueId),
@@ -6651,8 +6651,8 @@ const manutencoesRouter = router({
 
   estornar: protectedProcedure
     .input(z.object({
-      id: z.number(),
-      motivo: z.string().trim().min(1).max(255).optional(),
+        id: z.number(),
+        motivo: z.string().trim().min(1).max(255).optional(),
     }))
     .mutation(({ ctx, input }) =>
       manutencoesOperacao.estornar(
@@ -7607,18 +7607,18 @@ const estoqueRouter = router({
                 nome: item.nome,
                 situacao: item.situacao,
               };
-            },
-            async insertMovimentacao(values) {
+          },
+          async insertMovimentacao(values) {
               const result = await tx.insert(estoqueMovimentacoes).values(values as typeof estoqueMovimentacoes.$inferInsert);
-              return Number((result as { insertId?: number }[])[0]?.insertId ?? 0);
-            },
-            async updateEstoque(id, patch) {
+            return Number((result as { insertId?: number }[])[0]?.insertId ?? 0);
+          },
+          async updateEstoque(id, patch) {
               await tx.update(estoque).set(patch).where(eq(estoque.id, id));
-            },
-          }, {
-            ...input,
-            userId,
-            registradoPor,
+          },
+        }, {
+          ...input,
+          userId,
+          registradoPor,
           });
           await tx.execute(sql`
             INSERT INTO estoque_movimentacao_chaves
@@ -7743,7 +7743,7 @@ const estoqueRouter = router({
       unidadeLancamento: z.string().optional(),
     }))
     .mutation(async () => {
-      throw new TRPCError({
+          throw new TRPCError({
         code: "PRECONDITION_FAILED",
         message: MSG_EDICAO_MOVIMENTO_BLOQUEADA,
       });
@@ -8803,11 +8803,11 @@ const vendasRouter = router({
         .where(and(eq(vendaItens.userId, acesso.titularUserId), eq(vendaItens.animalId, input.animalId)));
       const ordenados = [...itensDoAnimal].sort((a, b) => b.vendaId - a.vendaId);
       for (const item of ordenados) {
-        const [venda] = await db
-          .select()
-          .from(vendas)
+      const [venda] = await db
+        .select()
+        .from(vendas)
           .where(and(eq(vendas.id, item.vendaId), eq(vendas.userId, acesso.titularUserId)))
-          .limit(1);
+        .limit(1);
         if (venda && vendaVisivelNoEscopo(venda.fazendaId, acesso)) return { venda, item };
       }
       return null;
@@ -8846,8 +8846,8 @@ const vendasRouter = router({
           sessionVersionDaSessao: ctx.user.sessionVersion,
           fazendaId: input.fazendaId,
         }, (titularUserId) => confirmarVendaComercialSePermitida(titularUserId, {
-          ...input,
-          usuarioNome: ctx.user.name,
+        ...input,
+        usuarioNome: ctx.user.name,
         }, undefined, { fazendaJaAutorizada: true }));
       } catch (error) {
         if (error instanceof TRPCError) throw error;
@@ -8882,10 +8882,10 @@ const vendasRouter = router({
           return createCancelarVendaFinanceiroService(
             createCancelarVendaFinanceiroMysqlStore(tx.transacaoAtual as Parameters<typeof createCancelarVendaFinanceiroMysqlStore>[0]),
           ).cancelar(titularUserId, {
-            vendaId: input.id,
-            motivo: input.motivo,
-            canceladoPorUserId: ctx.user.id,
-            canceladoPorNome: ctx.user.name,
+        vendaId: input.id,
+        motivo: input.motivo,
+        canceladoPorUserId: ctx.user.id,
+        canceladoPorNome: ctx.user.name,
           });
         });
       } catch (error) {
@@ -8948,7 +8948,7 @@ const vendasRouter = router({
           return confirmarVendaIntegradaSeAtiva(
             createConfirmarVendaFinanceiroMysqlStore(tx.transacaoAtual as Parameters<typeof createConfirmarVendaFinanceiroMysqlStore>[0]),
             titularUserId,
-            { ...input, usuarioNome: ctx.user.name },
+        { ...input, usuarioNome: ctx.user.name },
           );
         });
       } catch (error) {

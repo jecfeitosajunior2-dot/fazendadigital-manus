@@ -87,6 +87,7 @@ export const MSG_FIN_CONTA_INATIVA = "Esta conta está inativa e não aceita nov
 export const MSG_FIN_CONTA_COM_MOVIMENTOS = "Conta com movimentos não pode ser excluída.";
 export const MSG_FIN_CONTA_ABERTURA_TRAVADA = "Saldo ou data de abertura só podem ser alterados enquanto não houver movimentos.";
 export const MSG_FIN_SALDO_INSUFICIENTE = "Saldo insuficiente na conta de origem.";
+export const MSG_FIN_CONTA_OUTRA_FAZENDA = "Esta conta não é da fazenda deste lançamento.";
 export const MSG_FIN_PESSOA_INVALIDA = "Pessoa não encontrada neste cadastro.";
 export const MSG_FIN_FAZENDA_INVALIDA = "Fazenda não encontrada neste cadastro.";
 export const MSG_FIN_FAZENDA_OBRIGATORIA = "Selecione a fazenda.";
@@ -95,7 +96,10 @@ export const MSG_FIN_TITULO_CANCELADO = "Título cancelado não aceita esta oper
 export const MSG_FIN_TITULO_COM_LIQUIDACAO = "Este título já possui liquidação e não pode ser reestruturado.";
 export const MSG_FIN_PARCELAS_SOMA = "A soma das parcelas deve ser exatamente o valor original do título.";
 export const MSG_FIN_PARCELA_NAO_ENCONTRADA = "Parcela não encontrada.";
-export const MSG_FIN_PARCELA_COM_RECEBIMENTO = "Esta parcela já tem recebimento. O valor e o vencimento ficam como estão.";
+export const MSG_FIN_PARCELA_COM_RECEBIMENTO = "Esta parcela já tem recebimento. O valor, o vencimento, a forma de pagamento e a conta ficam como estão.";
+export const MSG_FIN_LANCAMENTO_ORIGEM = "Este lançamento veio de outra tela. A exclusão é feita lá.";
+export const MSG_FIN_LANCAMENTO_COM_BAIXA = "Alguma parcela já teve pagamento ou recebimento. Estorne antes de excluir.";
+export const MSG_FIN_LANCAMENTO_COMPARTILHADO = "Este pagamento também vale para outro lançamento. Não dá para excluir por aqui.";
 export const MSG_FIN_TIPO_LIQUIDACAO = "Pagamento só quita títulos a pagar; recebimento só quita títulos a receber.";
 export const MSG_FIN_PESSOAS_MISTURADAS = "Uma liquidação não pode misturar pessoas diferentes.";
 export const MSG_FIN_TIPOS_MISTURADOS = "Uma liquidação não pode misturar títulos a pagar e a receber.";
@@ -125,6 +129,20 @@ export const MSG_FIN_MOVIMENTO_LIQUIDACAO =
   "O movimento da liquidação deve ter o mesmo valor, a mesma conta e a direção correta.";
 export const MSG_FIN_IDEMPOTENCIA_CONFLITO =
   "Esta chave de idempotência já foi usada em outra operação.";
+
+export function fazendaIdNormalizado(valor: number | null | undefined): number | null {
+  if (valor == null) return null;
+  const n = Number(valor);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/** A conta entra no lançamento quando as duas apontam para a mesma fazenda. */
+export function contaDaMesmaFazenda(
+  contaFazendaId: number | null | undefined,
+  tituloFazendaId: number | null | undefined,
+): boolean {
+  return fazendaIdNormalizado(contaFazendaId) === fazendaIdNormalizado(tituloFazendaId);
+}
 
 export function isFinanceiroContaTipo(v: string): v is FinanceiroContaTipo {
   return (FINANCEIRO_CONTA_TIPOS as readonly string[]).includes(v);

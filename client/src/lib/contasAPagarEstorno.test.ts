@@ -598,8 +598,10 @@ describe("contasAPagarEstorno — tela e contrato oficial", () => {
     expect(page).toContain("respostaEstornoConfirmaIntencao");
     expect(page).toContain("PREFIXO_CHAVE_ESTORNO");
     expect(page).toContain("MSG_ESTORNO_VARIOS_TITULOS");
-    expect(page).toContain("MSG_ESTORNO_SOMENTE_ESTE_TITULO");
-    expect(page).toContain("textoAlcanceConfirmacaoEstorno");
+    expect(page).not.toContain("MSG_ESTORNO_SOMENTE_ESTE_TITULO");
+    expect(page).not.toContain("Desfaz o pagamento original por completo");
+    expect(page).not.toContain("textoAlcanceConfirmacaoEstorno");
+    expect(page).not.toContain("Confirmar estorno?");
     expect(page).toContain("linhasTitulosAlcanceEstorno");
     expect(page).toContain("MSG_ESTORNO_ALCANCE_INCOMPLETO");
     expect(page).not.toContain("liquidacaoAbrangeOutrosTitulos(");

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
 import { ChevronDown, Paperclip, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -45,6 +45,7 @@ import {
   categoriasParaReceita,
   categoriasLivresNoRateio,
   centrosParaReceita,
+  contasParaReceita,
   completarReceitaComRetorno,
   retornoReceitaAplicavel,
   textoDigitandoValor,
@@ -133,6 +134,20 @@ function textoTamanhoAnexo(bytes: number): string {
   return `${mb.toFixed(1).replace(".", ",")} Mb`;
 }
 
+function lerArquivoEscolhido(evento: ChangeEvent<HTMLInputElement>, aoEscolher: (arquivo: File) => void) {
+  evento.stopPropagation();
+  const input = evento.currentTarget;
+  const arquivo = input.files?.[0] ?? null;
+  try {
+    input.value = "";
+  } catch {
+    // Alguns navegadores recusam limpar o campo no mesmo instante da escolha.
+  }
+  input.blur();
+  if (!arquivo) return;
+  window.setTimeout(() => aoEscolher(arquivo), 0);
+}
+
 export default function ContasAReceberNovaPage() {
   const [, setLocation] = useLocation();
   const search = useSearch();
@@ -170,7 +185,6 @@ export default function ContasAReceberNovaPage() {
   const apropriarReceita = trpc.financeiroV2.titulosApropriar.useMutation();
   const categoriasQuery = trpc.financeiroV2.categoriasList.useQuery();
   const contasQuery = trpc.financeiroV2.contasList.useQuery();
-  const contasAtivas = (contasQuery.data ?? []).filter(conta => conta.ativa);
   const centrosQuery = trpc.financeiroV2.centrosList.useQuery();
   const categorias = useMemo(
     () => categoriasParaReceita(categoriasQuery.data ?? []),
@@ -179,6 +193,10 @@ export default function ContasAReceberNovaPage() {
   const centros = useMemo(
     () => centrosParaReceita(centrosQuery.data ?? [], receita.fazendaOrigemId),
     [centrosQuery.data, receita.fazendaOrigemId],
+  );
+  const contas = useMemo(
+    () => contasParaReceita(contasQuery.data ?? [], receita.fazendaOrigemId),
+    [contasQuery.data, receita.fazendaOrigemId],
   );
 
   useEffect(() => {
@@ -239,9 +257,14 @@ export default function ContasAReceberNovaPage() {
   }, [search]);
 
   useEffect(() => {
-    if (centrosQuery.isLoading) return;
-    setReceita(atual => ajustarFazendaDaReceita(atual, atual.fazendaOrigemId, centrosQuery.data ?? []));
-  }, [centrosQuery.data, centrosQuery.isLoading]);
+    if (centrosQuery.isLoading || contasQuery.isLoading) return;
+    setReceita(atual => ajustarFazendaDaReceita(
+      atual,
+      atual.fazendaOrigemId,
+      centrosQuery.data ?? [],
+      contasQuery.data ?? [],
+    ));
+  }, [centrosQuery.data, centrosQuery.isLoading, contasQuery.data, contasQuery.isLoading]);
 
   const sairParaCadastro = (caminho: string) => {
     guardarRascunhoReceita(receita);
@@ -258,8 +281,7 @@ export default function ContasAReceberNovaPage() {
     }));
   };
 
-  const escolherArquivoDaParcela = async (numero: number, lista: FileList | null) => {
-    const arquivo = lista?.[0];
+  const escolherArquivoDaParcela = async (numero: number, arquivo: File | null) => {
     if (!arquivo) return;
     const atuais = (receita.anexosParcelas ?? {})[numero] ?? [];
     if (atuais.length >= MAX_ANEXOS_RECEITA) {
@@ -308,22 +330,29 @@ export default function ContasAReceberNovaPage() {
           </span>
         ))}
         {anexos.length < MAX_ANEXOS_RECEITA ? (
-          <label
-            className={`inline-flex h-[34px] w-[34px] cursor-pointer items-center justify-center rounded border border-gray-200 bg-white ${guardarAnexo.isPending ? "pointer-events-none opacity-50" : ""}`}
-            aria-label={`Anexar boleto da parcela ${numero}`}
-            style={{ color: FD_PRIMARY }}
-          >
-            <Paperclip className="h-4 w-4" />
-            <input
-              type="file"
-              className="sr-only"
+          <div className="relative h-[34px] w-[34px] shrink-0">
+            <button
+              type="button"
+              aria-label={`Anexar boleto da parcela ${numero}`}
               disabled={guardarAnexo.isPending}
-              onChange={evento => {
-                void escolherArquivoDaParcela(numero, evento.target.files);
-                evento.target.value = "";
-              }}
+              className="inline-flex h-[34px] w-[34px] items-center justify-center rounded border border-gray-200 bg-white disabled:opacity-50"
+              style={{ color: FD_PRIMARY }}
+              onClick={() => document.getElementById(`anexo-receita-parcela-${numero}`)?.click()}
+            >
+              <Paperclip className="h-4 w-4" />
+            </button>
+            <input
+              id={`anexo-receita-parcela-${numero}`}
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+              tabIndex={-1}
+              className="absolute h-0 w-0 opacity-0"
+              disabled={guardarAnexo.isPending}
+              onChange={evento => lerArquivoEscolhido(evento, arquivo => {
+                void escolherArquivoDaParcela(numero, arquivo);
+              })}
             />
-          </label>
+          </div>
         ) : null}
       </div>
     );
@@ -340,8 +369,7 @@ export default function ContasAReceberNovaPage() {
     }));
   };
 
-  const escolherArquivoDaLinha = async (chave: string, lista: FileList | null) => {
-    const arquivo = lista?.[0];
+  const escolherArquivoDaLinha = async (chave: string, arquivo: File | null) => {
     if (!arquivo) return;
     try {
       const dados = await new Promise<string>((resolve, reject) => {
@@ -506,7 +534,12 @@ export default function ContasAReceberNovaPage() {
                   placeholder="Digite a fazenda"
                   opcoes={fazendasAtivas.map(fazenda => ({ id: String(fazenda.id), nome: fazenda.nome }))}
                   cadastrarRotulo="Cadastrar fazenda"
-                  onChange={fazendaOrigemId => setReceita(atual => ajustarFazendaDaReceita(atual, fazendaOrigemId, centrosQuery.data ?? []))}
+                  onChange={fazendaOrigemId => setReceita(atual => ajustarFazendaDaReceita(
+                    atual,
+                    fazendaOrigemId,
+                    centrosQuery.data ?? [],
+                    contasQuery.data,
+                  ))}
                   onCadastrar={() => sairParaCadastro(caminhoNovaFazendaReceita(caminhoNovaReceita(search)))}
                 />
               </Campo>
@@ -768,7 +801,7 @@ export default function ContasAReceberNovaPage() {
                 <CampoBusca
                   value={receita.contaRecebimentoId}
                   placeholder="Digite a conta"
-                  opcoes={contasAtivas.map(conta => ({ id: String(conta.id), nome: conta.nome }))}
+                  opcoes={contas.map(conta => ({ id: String(conta.id), nome: conta.nome }))}
                   onChange={contaRecebimentoId => setReceita(atual => ({ ...atual, contaRecebimentoId }))}
                 />
               </Campo>
@@ -925,6 +958,7 @@ export default function ContasAReceberNovaPage() {
               <div className="space-y-3">
                 {linhasAnexo.map((linha, indice) => (
                   <div key={linha.chave} className="flex flex-wrap items-end gap-3">
+                    <div className="relative h-[34px] max-w-full">
                     {linha.storagePath ? (
                       <div className="inline-flex h-[34px] max-w-full items-center gap-2 rounded border border-gray-200 bg-white px-3 text-[13px] text-gray-800">
                         <Paperclip className="h-4 w-4 shrink-0" style={{ color: FD_PRIMARY }} aria-hidden="true" />
@@ -947,29 +981,36 @@ export default function ContasAReceberNovaPage() {
                         </button>
                       </div>
                     ) : (
-                      <label
-                        className={`inline-flex h-[34px] items-center gap-2 rounded border border-gray-200 bg-white px-3 text-[13px] font-semibold ${guardarAnexo.isPending ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}
+                      <button
+                        type="button"
+                        disabled={guardarAnexo.isPending}
+                        className="inline-flex h-[34px] items-center gap-2 rounded border border-gray-200 bg-white px-3 text-[13px] font-semibold disabled:opacity-50"
                         style={{ color: FD_PRIMARY }}
+                        onClick={() => document.getElementById(`anexo-receita-${linha.chave}`)?.click()}
                       >
                         <Paperclip className="h-4 w-4 shrink-0" aria-hidden="true" />
                         Escolher arquivo
-                        <input
-                          type="file"
-                          accept="application/pdf,image/jpeg,image/png,image/webp"
-                          className="sr-only"
-                          disabled={guardarAnexo.isPending}
-                          onChange={evento => {
-                            void escolherArquivoDaLinha(linha.chave, evento.target.files);
-                            evento.target.value = "";
-                          }}
-                        />
-                      </label>
+                      </button>
                     )}
+                    <input
+                      id={`anexo-receita-${linha.chave}`}
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                      tabIndex={-1}
+                      className="absolute h-0 w-0 opacity-0"
+                      disabled={guardarAnexo.isPending}
+                      onChange={evento => lerArquivoEscolhido(evento, arquivo => {
+                        void escolherArquivoDaLinha(linha.chave, arquivo);
+                      })}
+                    />
+                    </div>
                     <div className="w-[220px] max-w-full">
                       {indice === 0 ? (
                         <Campo label="Tipo de anexo">
                           <FormSelect
                             variant="light"
+                            modal={false}
+                            side="top"
                             value={linha.tipo || "outros"}
                             onChange={tipo => publicarLinhasAnexo(linhasAnexo.map(item => item.chave === linha.chave ? { ...item, tipo } : item))}
                           >
@@ -981,6 +1022,8 @@ export default function ContasAReceberNovaPage() {
                       ) : (
                         <FormSelect
                           variant="light"
+                          modal={false}
+                          side="top"
                           value={linha.tipo || "outros"}
                           onChange={tipo => publicarLinhasAnexo(linhasAnexo.map(item => item.chave === linha.chave ? { ...item, tipo } : item))}
                         >
@@ -1073,10 +1116,10 @@ export function CampoBusca({
     <div
       className="relative"
       onBlur={evento => {
-        if (!evento.currentTarget.contains(evento.relatedTarget as Node | null)) {
-          setAberto(false);
-          setEditando(false);
-        }
+        const destino = evento.relatedTarget;
+        if (destino instanceof Node && evento.currentTarget.contains(destino)) return;
+        setAberto(false);
+        setEditando(false);
       }}
     >
       <div
@@ -1159,12 +1202,14 @@ export function CampoValor({
   onBlur,
   invalid,
   required,
+  readOnly,
 }: {
   value: string;
   onChange: (valor: string) => void;
   onBlur?: (valor: string) => void;
   invalid?: boolean;
   required?: boolean;
+  readOnly?: boolean;
 }) {
   const [focado, setFocado] = useState(false);
   const exibido = focado ? textoDigitandoValor(value) : (value.trim() ? textoFormatadoValor(value) : "");
@@ -1178,6 +1223,7 @@ export function CampoValor({
       <span className="shrink-0 text-[13px] text-gray-500">R$</span>
       <input
         inputMode="decimal"
+        readOnly={readOnly}
         value={exibido}
         placeholder="0,00"
         aria-invalid={invalid || undefined}

@@ -5,6 +5,7 @@ import {
   caminhoAnexoReceita,
   erroAnexoReceita,
   extensaoAnexoReceita,
+  mimeAnexoReceita,
   formaReceitaValida,
   nomeAnexoReceita,
   tipoAnexoReceitaValido,
@@ -58,14 +59,15 @@ async function tabelaExiste(pool: Pool, tabela: string): Promise<boolean> {
   return linhas.length > 0;
 }
 
-export async function guardarAnexoReceita(mime: string, dadosBase64: string): Promise<string> {
+export async function guardarAnexoReceita(mime: string, dadosBase64: string, nome = ""): Promise<string> {
+  const reconhecido = mimeAnexoReceita(mime, nome);
   const bruto = dadosBase64.replace(/\s/g, "");
   const bytes = Buffer.from(bruto, "base64");
-  const erro = erroAnexoReceita(mime, bytes.length);
+  const erro = erroAnexoReceita(reconhecido, bytes.length);
   if (erro) throw new Error(erro);
-  const ext = extensaoAnexoReceita(mime);
-  if (!ext) throw new Error(erroAnexoReceita(mime, bytes.length) ?? "anexo");
-  const caminho = await uploadToStorage(bytes, mime, ext, "receita_anexo");
+  const ext = extensaoAnexoReceita(reconhecido);
+  if (!ext) throw new Error(erroAnexoReceita(reconhecido, bytes.length) ?? "anexo");
+  const caminho = await uploadToStorage(bytes, reconhecido, ext, "receita_anexo");
   if (!caminhoAnexoReceita(caminho)) throw new Error("Não foi possível guardar o anexo.");
   return caminho;
 }
@@ -133,7 +135,7 @@ export async function lembrarComplementoReceita(
   const caminhos = caminhosAnexo(anexos);
   return comPool(async pool => {
     const [titulo] = await pool.query<RowDataPacket[]>(
-      "SELECT id FROM financeiro_titulos WHERE id = ? AND user_id = ? AND tipo = 'receber' LIMIT 1",
+      "SELECT id, tipo FROM financeiro_titulos WHERE id = ? AND user_id = ? AND tipo IN ('receber', 'pagar') LIMIT 1",
       [tituloId, userId],
     );
     if (!titulo.length) return { formaSalva: !formaId, contaSalva: !contaId, anexosSalvos: 0 };
@@ -196,7 +198,7 @@ export async function substituirComplementoReceita(
   const caminhos = caminhosAnexo(anexos);
   return comPool(async pool => {
     const [titulo] = await pool.query<RowDataPacket[]>(
-      "SELECT id FROM financeiro_titulos WHERE id = ? AND user_id = ? AND tipo = 'receber' LIMIT 1",
+      "SELECT id FROM financeiro_titulos WHERE id = ? AND user_id = ? AND tipo IN ('receber', 'pagar') LIMIT 1",
       [tituloId, userId],
     );
     if (!titulo.length) return { formaSalva: !formaId, contaSalva: !contaId, anexosSalvos: 0 };
@@ -258,6 +260,16 @@ export async function substituirComplementoReceita(
   });
 }
 
+export async function apagarAnexosDoTitulo(userId: number, tituloId: number): Promise<void> {
+  await comPool(async pool => {
+    if (!await tabelaExiste(pool, "financeiro_titulo_anexos")) return;
+    await pool.query(
+      "DELETE FROM financeiro_titulo_anexos WHERE user_id = ? AND titulo_id = ?",
+      [userId, tituloId],
+    );
+  });
+}
+
 export async function lerComplementoReceita(
   userId: number,
   tituloId: number,
@@ -274,7 +286,7 @@ export async function lerComplementoReceita(
         temConta ? "conta_recebimento_id AS contaRecebimentoId" : "NULL AS contaRecebimentoId",
       ].join(", ");
       const [linhas] = await pool.query<RowDataPacket[]>(
-        `SELECT ${campos} FROM financeiro_titulos WHERE id = ? AND user_id = ? AND tipo = 'receber' LIMIT 1`,
+        `SELECT ${campos} FROM financeiro_titulos WHERE id = ? AND user_id = ? AND tipo IN ('receber', 'pagar') LIMIT 1`,
         [tituloId, userId],
       );
       formaPagamento = formaReceitaValida(linhas[0]?.formaPagamento == null ? null : String(linhas[0].formaPagamento));

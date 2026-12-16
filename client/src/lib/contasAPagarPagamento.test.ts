@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   MSG_FIN_CONTA_INATIVA,
+  MSG_FIN_CONTA_OUTRA_FAZENDA,
   MSG_FIN_DATA_ANTES_ABERTURA,
   MSG_FIN_ESCOPO,
   MSG_FIN_OVERPAYMENT,
@@ -25,12 +26,14 @@ import {
   MSG_PAGAMENTO_RETRY_MESMA_CHAVE,
   MSG_PAGAMENTO_SEM_PARCELAS,
   PREFIXO_PAGAMENTO_PENDENTE,
+  ROTULO_CONFIRMAR_PAGAMENTO,
   ROTULO_REGISTRAR_PAGAMENTO,
   apagarPagamentoPendente,
   assinaturaPayloadPagamento,
   chaveArmazenamentoPagamentoPendente,
   chaveParaEnvioPagamento,
   contasAtivasParaPagamento,
+  contasParaPagamentoDaFazenda,
   criarArmazenamentoPagamentoMemoria,
   devePreservarChaveIdempotencia,
   gravarPagamentoPendente,
@@ -269,6 +272,22 @@ describe("contasAPagarPagamento — disponibilidade e validação", () => {
     expect(alheia.ok).toBe(false);
     if (!alheia.ok) expect(alheia.erros.contaId ?? alheia.erros.geral).toBeTruthy();
     expect(contasAtivasParaPagamento([conta({ userId: 99 })], 1)).toEqual([]);
+    expect(contasParaPagamentoDaFazenda([
+      conta({ id: 1, fazendaId: null, nome: "Empresa" }),
+      conta({ id: 2, fazendaId: 12, nome: "Bradesco" }),
+      conta({ id: 3, fazendaId: 8, nome: "Santander" }),
+      conta({ id: 4, fazendaId: 12, nome: "Parada", ativa: false }),
+    ], 1, 12).map(item => item.id)).toEqual([2]);
+    const outraFazenda = validarPagamentoParcela({
+      titulo: titulo(),
+      parcela: parcelaAberta,
+      contas: [conta({ id: 8, fazendaId: 8, nome: "Santander" })],
+      userId: 1,
+      rascunho: rascunho({ contaId: "8" }),
+      idempotencyKey: "pag-outra-fazenda",
+    });
+    expect(outraFazenda.ok).toBe(false);
+    if (!outraFazenda.ok) expect(outraFazenda.erros.contaId).toBe(MSG_FIN_CONTA_OUTRA_FAZENDA);
     expect(MSG_FIN_ESCOPO).toMatch(/acesso/i);
   });
 });
@@ -376,6 +395,9 @@ describe("contasAPagarPagamento — tela e contrato oficial", () => {
   it("detalhe usa liquidacaoPagar para pagar e liquidacaoEstornar só no V2", () => {
     expect(page).toContain("financeiroV2.liquidacaoPagar");
     expect(page).toContain("ROTULO_REGISTRAR_PAGAMENTO");
+    expect(page).toContain("ROTULO_CONFIRMAR_PAGAMENTO");
+    expect(page).toContain("Informações do pagamento");
+    expect(page).not.toContain("Saldo oficial");
     expect(page).toContain("titulosGet.invalidate");
     expect(page).toContain("tituloHistoricoPagamentos.invalidate");
     expect(page).toContain("contasList.invalidate");
@@ -392,7 +414,8 @@ describe("contasAPagarPagamento — tela e contrato oficial", () => {
     expect(page).not.toContain("trpc.financeiro.");
     expect(page).not.toContain("listContas");
     expect(lista).not.toContain("liquidacaoPagar");
-    expect(ROTULO_REGISTRAR_PAGAMENTO).toBe("Registrar pagamento");
+    expect(ROTULO_REGISTRAR_PAGAMENTO).toBe("Informar pagamento");
+    expect(ROTULO_CONFIRMAR_PAGAMENTO).toBe("Confirmar pagamento");
   });
 
   it("não altera o núcleo: retry oficial devolve a mesma liquidação", () => {

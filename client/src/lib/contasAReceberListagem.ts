@@ -207,7 +207,7 @@ export function opcoesSituacaoContasAReceber(): Array<{
   return [
     { value: FILTRO_ATIVOS, label: "Ativas" },
     { value: "em_aberto", label: "Em aberto" },
-    { value: "parcial", label: "Parcialmente recebidas" },
+    { value: "parcial", label: "Parcial" },
     { value: FILTRO_VENCIDAS, label: "Vencidas" },
     { value: "liquidado", label: "Recebidas" },
     { value: FILTRO_CANCELADO, label: "Canceladas" },
@@ -220,8 +220,8 @@ export function opcoesClienteContasAReceber(
   return opcoesFornecedorContasAPagar(linhas);
 }
 
-export function rotuloSituacaoLinhaReceber(linha: LinhaContasAReceber): string {
-  const texto = rotuloSituacaoLinha(linha);
+export function rotuloSituacaoLinhaReceber(linha: LinhaContasAReceber, hojeISO?: string): string {
+  const texto = rotuloSituacaoLinha(linha, hojeISO);
   if (texto === "Quitada") return "Recebida";
   return texto;
 }

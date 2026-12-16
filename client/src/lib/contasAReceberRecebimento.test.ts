@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   MSG_FIN_CONTA_INATIVA,
+  MSG_FIN_CONTA_OUTRA_FAZENDA,
   MSG_FIN_DATA_ANTES_ABERTURA,
   MSG_FIN_OVERPAYMENT,
   MSG_FIN_TITULO_CANCELADO,
@@ -24,12 +25,14 @@ import {
   MSG_RECEBIMENTO_RETRY_MESMA_CHAVE,
   MSG_RECEBIMENTO_SEM_PARCELAS,
   PREFIXO_RECEBIMENTO_PENDENTE,
+  ROTULO_CONFIRMAR_RECEBIMENTO,
   ROTULO_INFORMAR_RECEBIMENTO,
   ROTULO_REGISTRAR_RECEBIMENTO,
   parcelaPedidaNaQuery,
   apagarRecebimentoPendente,
   chaveArmazenamentoRecebimentoPendente,
   contasAtivasParaRecebimento,
+  contasParaRecebimentoDaFazenda,
   criarArmazenamentoRecebimentoMemoria,
   gravarRecebimentoPendente,
   historicoSugereRecebimentoDaPendencia,
@@ -253,6 +256,22 @@ describe("contasAReceberRecebimento — disponibilidade e validação", () => {
     expect(inativa.ok).toBe(false);
     if (!inativa.ok) expect(inativa.erros.contaId).toBe(MSG_FIN_CONTA_INATIVA);
     expect(contasAtivasParaRecebimento([conta(), conta({ id: 9, ativa: false })], 1).map(c => c.id)).toEqual([3]);
+    expect(contasParaRecebimentoDaFazenda([
+      conta({ id: 1, fazendaId: null, nome: "Empresa" }),
+      conta({ id: 2, fazendaId: 12, nome: "Bradesco" }),
+      conta({ id: 3, fazendaId: 8, nome: "Santander" }),
+      conta({ id: 4, fazendaId: 12, nome: "Parada", ativa: false }),
+    ], 1, 12).map(item => item.id)).toEqual([2]);
+    const outraFazenda = validarRecebimentoParcela({
+      titulo: titulo(),
+      parcela: parcelaAberta,
+      contas: [conta({ id: 8, fazendaId: 8, nome: "Santander" })],
+      userId: 1,
+      rascunho: rascunho({ contaId: "8" }),
+      idempotencyKey: "rec-outra-fazenda",
+    });
+    expect(outraFazenda.ok).toBe(false);
+    if (!outraFazenda.ok) expect(outraFazenda.erros.contaId).toBe(MSG_FIN_CONTA_OUTRA_FAZENDA);
   });
 });
 
@@ -429,7 +448,6 @@ describe("contasAReceberRecebimento — recuperação da pendência", () => {
 describe("contasAReceberRecebimento — tela e contrato oficial", () => {
   it("detalhe usa liquidacaoReceber e invalida as consultas oficiais", () => {
     expect(page).toContain("financeiroV2.liquidacaoReceber");
-    expect(page).toContain("ROTULO_REGISTRAR_RECEBIMENTO");
     expect(page).toContain("titulosGet.invalidate");
     expect(page).toContain("titulosList.invalidate");
     expect(page).toContain("tituloHistoricoPagamentos.invalidate");
@@ -437,11 +455,21 @@ describe("contasAReceberRecebimento — tela e contrato oficial", () => {
     expect(page).toContain("gravarRecebimentoPendente");
     expect(page).toContain("lerRecebimentoPendente");
     expect(page).toContain("apagarRecebimentoPendente");
-    expect(page).toContain("textoConfirmacaoRecebimento");
-    expect(page).toContain("MSG_CONFIRMAR_RECEBIMENTO");
-    expect(page).toContain("Valor a receber agora");
+    expect(page).not.toContain("textoConfirmacaoRecebimento");
+    expect(page).not.toContain("MSG_CONFIRMAR_RECEBIMENTO");
+    expect(page).not.toContain("ROTULO_REGISTRAR_RECEBIMENTO");
+    expect(page).toContain("function Info");
+    expect(page).toContain("ROTULO_INFORMAR_RECEBIMENTO");
+    expect(page).toContain("Informações do recebimento");
+    expect(page).toContain("Forma de recebimento");
+    expect(page).toContain("Valor recebido");
+    expect(page).toContain("<CampoValor");
+    expect(page).toContain("contasParaRecebimentoDaFazenda");
     expect(page).toContain("Data do recebimento");
-    expect(page).toContain("Conta financeira");
+    expect(page).toContain("pt-4 flex justify-end gap-3");
+    expect(page).toContain("rounded-full uppercase tracking-wide bg-white border border-gray-300");
+    expect(page).not.toContain("Juros");
+    expect(page).not.toContain("Valor a receber agora");
     expect(page).not.toContain("liquidacaoPagar");
     expect(page).toContain("liquidacaoEstornar");
     expect(page).not.toContain("trpc.financeiro.");
@@ -449,6 +477,9 @@ describe("contasAReceberRecebimento — tela e contrato oficial", () => {
     expect(page).not.toContain("Valor do pagamento");
     expect(lista).not.toContain("liquidacaoReceber");
     expect(lista).toContain("ROTULO_INFORMAR_RECEBIMENTO");
+    expect(lista).toContain("contasAReceberParcelaPath(linha.tituloId, linha.parcelaId, consultaDaLinha().toString())");
+    expect(lista).toContain("origem=receber");
+    expect(lista).not.toContain("receber=${linha.parcelaId}");
     expect(lista).toContain("Clonar");
     expect(lista).toContain("Excluir");
     expect(lista).toContain("titulosExcluirParcelaReceita");
@@ -459,6 +490,7 @@ describe("contasAReceberRecebimento — tela e contrato oficial", () => {
     expect(page).toContain("editarPedidoNaQuery");
     expect(page).toContain("parcelaPedidaNaQuery");
     expect(ROTULO_INFORMAR_RECEBIMENTO).toBe("Informar recebimento");
+    expect(ROTULO_CONFIRMAR_RECEBIMENTO).toBe("Confirmar recebimento");
     expect(parcelaPedidaNaQuery("?venc=2027-01&receber=12")).toBe(12);
     expect(parcelaPedidaNaQuery("?receber=0")).toBeNull();
     expect(pagarPage).toContain("liquidacaoPagar");

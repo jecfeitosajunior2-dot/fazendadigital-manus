@@ -40,6 +40,8 @@ import { SaudePage } from "./pages/ReproductionManagementPage";
 import { FinanceiroRelatoriosPage } from "./pages/FinanceiroRelatoriosPage";
 import FinancialPeoplePage from "./pages/FinancialPeoplePage";
 import ContasAPagarPage from "./pages/ContasAPagarPage";
+import ContasAPagarNovaPage from "./pages/ContasAPagarNovaPage";
+import ContasAPagarRateioPage from "./pages/ContasAPagarRateioPage";
 import ContasAPagarDetalhePage from "./pages/ContasAPagarDetalhePage";
 import ContasAReceberPage from "./pages/ContasAReceberPage";
 import ContasAReceberNovaPage from "./pages/ContasAReceberNovaPage";
@@ -48,10 +50,13 @@ import ContasAReceberDetalhePage from "./pages/ContasAReceberDetalhePage";
 import ContasAReceberParcelaPage from "./pages/ContasAReceberParcelaPage";
 import ContasAReceberLancamentoPage from "./pages/ContasAReceberLancamentoPage";
 import ContasFinanceirasV2Page from "./pages/ContasFinanceirasV2Page";
+import ContasFinanceirasV2CadastroPage from "./pages/ContasFinanceirasV2CadastroPage";
+import ContasFinanceirasV2ExtratoPage from "./pages/ContasFinanceirasV2ExtratoPage";
 import { FINANCEIRO_CONTAS_A_PAGAR_PATH } from "./lib/contasAPagarListagem";
+import { FINANCEIRO_CONTAS_A_PAGAR_NOVA_PATH, FINANCEIRO_CONTAS_A_PAGAR_RATEIO_PATH } from "./lib/contasAPagarDespesa";
 import { FINANCEIRO_CONTAS_A_RECEBER_PATH } from "./lib/contasAReceberListagem";
 import { FINANCEIRO_CONTAS_A_RECEBER_NOVA_PATH, FINANCEIRO_CONTAS_A_RECEBER_RATEIO_PATH } from "./lib/contasAReceberReceita";
-import { FINANCEIRO_CONTAS_V2_PATH } from "./lib/contasFinanceirasV2";
+import { FINANCEIRO_CONTAS_V2_NOVA_PATH, FINANCEIRO_CONTAS_V2_PATH } from "./lib/contasFinanceirasV2";
 import NutricaoVisaoGeralPage from "./pages/NutricaoVisaoGeralPage";
 import NutricaoDietasListPage from "./pages/NutricaoDietasListPage";
 import NutricaoDietaFormPage from "./pages/NutricaoDietaFormPage";
@@ -245,6 +250,10 @@ function ProtectedRoutes() {
 
       {/* Financial */}
       <Route path="/financeiro/visao-geral" component={() => <RedirectTo to={FINANCEIRO_CONTAS_V2_PATH} />} />
+      <Route path={FINANCEIRO_CONTAS_A_PAGAR_RATEIO_PATH} component={ContasAPagarRateioPage} />
+      <Route path={FINANCEIRO_CONTAS_A_PAGAR_NOVA_PATH} component={ContasAPagarNovaPage} />
+      <Route path={`${FINANCEIRO_CONTAS_A_PAGAR_PATH}/:id/parcela/:parcelaId`} component={ContasAReceberParcelaPage} />
+      <Route path={`${FINANCEIRO_CONTAS_A_PAGAR_PATH}/:id/lancamento`} component={ContasAReceberLancamentoPage} />
       <Route path={`${FINANCEIRO_CONTAS_A_PAGAR_PATH}/:id`} component={ContasAPagarDetalhePage} />
       <Route path={FINANCEIRO_CONTAS_A_PAGAR_PATH} component={ContasAPagarPage} />
       <Route path={FINANCEIRO_CONTAS_A_RECEBER_RATEIO_PATH} component={ContasAReceberRateioPage} />
@@ -253,6 +262,9 @@ function ProtectedRoutes() {
       <Route path={`${FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id/lancamento`} component={ContasAReceberLancamentoPage} />
       <Route path={`${FINANCEIRO_CONTAS_A_RECEBER_PATH}/:id`} component={ContasAReceberDetalhePage} />
       <Route path={FINANCEIRO_CONTAS_A_RECEBER_PATH} component={ContasAReceberPage} />
+      <Route path={FINANCEIRO_CONTAS_V2_NOVA_PATH} component={ContasFinanceirasV2CadastroPage} />
+      <Route path={`${FINANCEIRO_CONTAS_V2_PATH}/:id/editar`} component={ContasFinanceirasV2CadastroPage} />
+      <Route path={`${FINANCEIRO_CONTAS_V2_PATH}/:id/extrato`} component={ContasFinanceirasV2ExtratoPage} />
       <Route path={FINANCEIRO_CONTAS_V2_PATH} component={ContasFinanceirasV2Page} />
       <Route path="/financeiro/contas" component={() => <RedirectTo to={FINANCEIRO_CONTAS_V2_PATH} />} />
       <Route path="/financeiro/movimentacao" component={() => <RedirectTo to={FINANCEIRO_CONTAS_V2_PATH} />} />

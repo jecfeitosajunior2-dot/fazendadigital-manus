@@ -83,9 +83,9 @@ describe("Fase 5.2A — Relatórios independentes fora de circulação", () => {
     }
   });
 
-  it("Financeiro → Relatórios e o Painel permanecem acessíveis", () => {
-    expect(FINANCEIRO_MENU_OFICIAL.some(item => item.path === "/financeiro/relatorios")).toBe(true);
-    expect(menuItems.find(item => item.label === "Financeiro")?.children?.map(c => c.path)).toContain(
+  it("a tela de relatórios financeiros segue acessível fora do menu lateral", () => {
+    expect(FINANCEIRO_MENU_OFICIAL.some(item => item.path === "/financeiro/relatorios")).toBe(false);
+    expect(menuItems.find(item => item.label === "Financeiro")?.children?.map(c => c.path)).not.toContain(
       "/financeiro/relatorios",
     );
     expect(app).toContain("FinanceiroRelatoriosPage");

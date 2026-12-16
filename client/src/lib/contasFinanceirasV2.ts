@@ -11,6 +11,15 @@ import {
 } from "@shared/financeiroNucleo";
 
 export const FINANCEIRO_CONTAS_V2_PATH = "/financeiro/v2/contas";
+export const FINANCEIRO_CONTAS_V2_NOVA_PATH = `${FINANCEIRO_CONTAS_V2_PATH}/nova`;
+
+export function caminhoEditarContaV2(id: number): string {
+  return `${FINANCEIRO_CONTAS_V2_PATH}/${id}/editar`;
+}
+
+export function caminhoExtratoContaV2(id: number): string {
+  return `${FINANCEIRO_CONTAS_V2_PATH}/${id}/extrato`;
+}
 
 export const MSG_NENHUMA_CONTA_V2 = "Nenhuma conta financeira cadastrada.";
 export const MSG_SEM_CONTA_V2_ATIVA =
@@ -23,6 +32,8 @@ export const MSG_CONTA_V2_NOME = "Informe o nome da conta.";
 export const MSG_CONTA_V2_TIPO = "Selecione o tipo da conta.";
 export const MSG_CONTA_V2_SALDO = "Informe um saldo de abertura igual ou maior que zero.";
 export const MSG_CONTA_V2_DATA = "Informe a data do saldo de abertura.";
+export const MSG_CONTA_V2_FAZENDA = "Selecione uma fazenda da lista.";
+export const ROTULO_CONTA_DA_EMPRESA = "Conta da empresa";
 
 export const OPCOES_TIPO_CONTA_V2: Array<{ value: FinanceiroContaTipo; label: string }> = [
   { value: "conta_corrente", label: "Conta corrente" },
@@ -30,6 +41,58 @@ export const OPCOES_TIPO_CONTA_V2: Array<{ value: FinanceiroContaTipo; label: st
   { value: "caixa", label: "Caixa" },
   { value: "investimento", label: "Investimento" },
 ];
+
+/** Nomes guardados no campo banco. A lista é a escolha do cadastro; o valor antigo fora dela continua visível na edição. */
+export const BANCOS_CONTA_V2: readonly string[] = [
+  "Ailos",
+  "Banco ABC Brasil",
+  "Banco Alfa",
+  "Banco BMG",
+  "Banco da Amazônia",
+  "Banco Daycoval",
+  "Banco do Brasil",
+  "Banco do Nordeste",
+  "Banco Inter",
+  "Banco Mercantil do Brasil",
+  "Banco Original",
+  "Banco Pan",
+  "Banco Pine",
+  "Banco Rendimento",
+  "Banco Safra",
+  "Banco Sofisa",
+  "Banco Votorantim",
+  "Banese",
+  "Banestes",
+  "Banpará",
+  "Banrisul",
+  "BRB",
+  "Bradesco",
+  "BTG Pactual",
+  "C6 Bank",
+  "Caixa Econômica Federal",
+  "Citibank",
+  "Credisis",
+  "Cresol",
+  "Itaú",
+  "Mercado Pago",
+  "Neon",
+  "Nubank",
+  "PagBank",
+  "PicPay",
+  "Santander",
+  "Sicoob",
+  "Sicredi",
+  "Stone",
+  "Unicred",
+  "Uniprime",
+  "XP",
+];
+
+export function opcoesBancoContaV2(atual?: string | null): string[] {
+  const nome = atual?.trim() || "";
+  if (nome && !BANCOS_CONTA_V2.includes(nome)) return [nome, ...BANCOS_CONTA_V2];
+  return [...BANCOS_CONTA_V2];
+}
 
 export type ContaFinanceiraV2Oficial = {
   id: number;
@@ -39,6 +102,7 @@ export type ContaFinanceiraV2Oficial = {
   banco: string | null;
   agencia: string | null;
   numeroConta: string | null;
+  fazendaId?: number | null;
   saldoAbertura: string | number;
   dataSaldoAbertura: string;
   ativa: boolean;
@@ -55,6 +119,7 @@ export type CadastroContaV2Input = {
   banco?: string;
   agencia?: string;
   numeroConta?: string;
+  fazendaId?: string;
 };
 
 export type CadastroContaV2Valido = {
@@ -65,10 +130,11 @@ export type CadastroContaV2Valido = {
   banco: string | null;
   agencia: string | null;
   numeroConta: string | null;
+  fazendaId: number | null;
 };
 
 export type ErrosCadastroContaV2 = Partial<Record<
-  "nome" | "tipo" | "saldoAbertura" | "dataSaldoAbertura" | "banco" | "agencia" | "numeroConta",
+  "nome" | "tipo" | "saldoAbertura" | "dataSaldoAbertura" | "banco" | "agencia" | "numeroConta" | "fazendaId",
   string
 >>;
 
@@ -98,6 +164,15 @@ export function deveOrientarCadastroContaV2(input: {
   contas: readonly ContaFinanceiraV2Oficial[] | undefined;
 }): boolean {
   return !input.carregando && !input.erro && Array.isArray(input.contas) && !temContaV2Ativa(input.contas);
+}
+
+export function fazendaIdDoFormulario(valor?: string): { ok: true; fazendaId: number | null } | { ok: false } {
+  const texto = valor?.trim() || "";
+  if (!texto) return { ok: true, fazendaId: null };
+  if (!/^\d+$/.test(texto)) return { ok: false };
+  const id = Number(texto);
+  if (!Number.isInteger(id) || id <= 0) return { ok: false };
+  return { ok: true, fazendaId: id };
 }
 
 export function parseSaldoAberturaContaV2(raw: string): { ok: true; valor: number } | { ok: false } {
@@ -130,6 +205,8 @@ export function validarCadastroContaV2(
   if (agencia.length > 20) erros.agencia = "A agência pode ter no máximo 20 caracteres.";
   const numeroConta = input.numeroConta?.trim() || "";
   if (numeroConta.length > 30) erros.numeroConta = "O número da conta pode ter no máximo 30 caracteres.";
+  const fazenda = fazendaIdDoFormulario(input.fazendaId);
+  if (!fazenda.ok) erros.fazendaId = MSG_CONTA_V2_FAZENDA;
 
   if (Object.keys(erros).length || !saldo.ok || !isFinanceiroContaTipo(input.tipo)) {
     return { ok: false, erros };
@@ -144,6 +221,7 @@ export function validarCadastroContaV2(
       banco: banco || null,
       agencia: agencia || null,
       numeroConta: numeroConta || null,
+      fazendaId: fazenda.ok ? fazenda.fazendaId : null,
     },
   };
 }

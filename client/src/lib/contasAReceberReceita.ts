@@ -134,6 +134,13 @@ export type CentroReceitaOpcao = {
   ativo: boolean;
 };
 
+export type ContaReceitaOpcao = {
+  id: number;
+  nome: string;
+  ativa: boolean;
+  fazendaId?: number | null;
+};
+
 export type ItemApropriacaoReceita = {
   valor: number;
   fazendaId: number;
@@ -584,6 +591,12 @@ export function centrosParaReceita(lista: CentroReceitaOpcao[], fazendaId: strin
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
+/** Contas ativas da fazenda e as da empresa. Conta de outra fazenda fica de fora. */
+export function contasParaReceita(lista: readonly ContaReceitaOpcao[], fazendaId: string): ContaReceitaOpcao[] {
+  const fazenda = Number(fazendaId);
+  return lista.filter(item => item.ativa && (item.fazendaId == null || item.fazendaId === fazenda));
+}
+
 function centavosDeValorClone(valor: string | number): number {
   const texto = String(valor).trim();
   if (!texto) return 0;
@@ -777,10 +790,15 @@ function centroCabeNaFazenda(centro: CentroReceitaOpcao, fazendaId: string): boo
   return centro.ativo && (centro.fazendaId == null || String(centro.fazendaId) === fazendaId);
 }
 
+function contaCabeNaFazenda(conta: ContaReceitaOpcao, fazendaId: string): boolean {
+  return conta.ativa && (conta.fazendaId == null || String(conta.fazendaId) === fazendaId);
+}
+
 export function ajustarFazendaDaReceita(
   rascunho: RascunhoReceitaManual,
   fazendaOrigemId: string,
   centros: readonly CentroReceitaOpcao[],
+  contas?: readonly ContaReceitaOpcao[],
 ): RascunhoReceitaManual {
   const cabe = (centroId: string) => {
     if (!centroId) return "";
@@ -788,10 +806,16 @@ export function ajustarFazendaDaReceita(
     if (!centro) return centroId;
     return centroCabeNaFazenda(centro, fazendaOrigemId) ? centroId : "";
   };
+  let contaRecebimentoId = rascunho.contaRecebimentoId;
+  if (contas && contaRecebimentoId) {
+    const conta = contas.find(item => String(item.id) === contaRecebimentoId);
+    if (!conta || !contaCabeNaFazenda(conta, fazendaOrigemId)) contaRecebimentoId = "";
+  }
   return {
     ...rascunho,
     fazendaOrigemId,
     centroCustoId: cabe(rascunho.centroCustoId),
+    contaRecebimentoId,
     partes: rascunho.partes.map(parte => ({
       ...parte,
       centroCustoId: cabe(parte.centroCustoId),

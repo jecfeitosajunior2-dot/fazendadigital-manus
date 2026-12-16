@@ -574,11 +574,13 @@ describe("contasAReceberEstorno — tela e contrato oficial", () => {
     expect(page).toContain("respostaEstornoConfirmaIntencao");
     expect(page).toContain("PREFIXO_CHAVE_ESTORNO_RECEBIMENTO");
     expect(page).toContain("MSG_ESTORNO_RECEBIMENTO_VARIOS_TITULOS");
-    expect(page).toContain("MSG_ESTORNO_RECEBIMENTO_SOMENTE_ESTE_TITULO");
-    expect(page).toContain("textoAlcanceConfirmacaoEstornoRecebimento");
+    expect(page).not.toContain("MSG_ESTORNO_RECEBIMENTO_SOMENTE_ESTE_TITULO");
+    expect(page).not.toContain("Desfaz o recebimento original por completo");
+    expect(page).not.toContain("textoAlcanceConfirmacaoEstornoRecebimento");
     expect(page).toContain("linhasTitulosAlcanceEstorno");
     expect(page).toContain("MSG_ESTORNO_RECEBIMENTO_ALCANCE_INCOMPLETO");
-    expect(page).toContain("textoConfirmacaoEstornoRecebimento");
+    expect(page).not.toContain("textoConfirmacaoEstornoRecebimento");
+    expect(page).not.toContain("Confirmar estorno?");
     expect(page).not.toContain("liquidacaoAbrangeOutrosTitulos(");
     expect(page).not.toContain("trpc.financeiro.");
     expect(page).not.toContain("motivoEstorno");

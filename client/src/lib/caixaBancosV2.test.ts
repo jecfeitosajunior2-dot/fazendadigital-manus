@@ -12,8 +12,12 @@ import {
 import {
   MSG_EXTRATO_V2_SEM_SALDO_ACUMULADO,
   PREFIXO_CHAVE_TRANSFERENCIA,
+  contaVisivelNaFazenda,
   contasParaListagemCaixa,
+  deslocarMesExtrato,
+  exibirSelectFazendaCaixa,
   deveOmitirSaldoAcumulado,
+  limitesMesExtrato,
   novaChaveIdempotenciaTransferencia,
   ordenarMovimentosExtrato,
   origemMovimentoExtrato,
@@ -28,6 +32,8 @@ import { type ContaFinanceiraV2Oficial } from "./contasFinanceirasV2";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const page = readFileSync(resolve(here, "../pages/ContasFinanceirasV2Page.tsx"), "utf8");
+const extratoPage = readFileSync(resolve(here, "../pages/ContasFinanceirasV2ExtratoPage.tsx"), "utf8");
+const cadastro = readFileSync(resolve(here, "../pages/ContasFinanceirasV2CadastroPage.tsx"), "utf8");
 const router = readFileSync(resolve(here, "../../../server/financeiroV2Router.ts"), "utf8");
 const nucleo = readFileSync(resolve(here, "../../../server/financeiroNucleo.ts"), "utf8");
 const legadoRouter = readFileSync(resolve(here, "../../../server/routers.ts"), "utf8");
@@ -83,16 +89,53 @@ describe("caixaBancosV2 — extrato", () => {
     expect(deveOmitirSaldoAcumulado({ de: "2026-03-01", ate: "" })).toBe(true);
     expect(deveOmitirSaldoAcumulado({ de: "", ate: "" })).toBe(false);
     expect(MSG_EXTRATO_V2_SEM_SALDO_ACUMULADO).toMatch(/saldo acumulado/i);
+    expect(deslocarMesExtrato("2026-12", 1)).toBe("2027-01");
+    expect(deslocarMesExtrato("2026-01", -1)).toBe("2025-12");
+    expect(limitesMesExtrato("2026-12")).toEqual({ de: "2026-12-01", ate: "2026-12-31" });
   });
 
   it("a página de extrato usa só V2 e não apaga movimento", () => {
-    expect(page).toContain("movimentosExtrato");
-    expect(page).toContain("MSG_EXTRATO_V2_SEM_SALDO_ACUMULADO");
-    expect(page).not.toContain("saldoAcumulado");
+    expect(page).toContain("caminhoExtratoContaV2");
+    expect(page).not.toContain("movimentosExtrato");
+    expect(extratoPage).toContain("movimentosExtrato");
+    expect(extratoPage).toContain("Saldo atual");
+    expect(extratoPage).toContain("Conciliado");
+    expect(extratoPage).toContain("Desfazer conciliação");
+    expect(extratoPage).toContain("Encontramos");
+    expect(extratoPage).toContain("Conciliações pendentes");
+    expect(extratoPage).toContain("A conferir");
+    expect(extratoPage).toContain("MSG_EXTRATO_V2_VAZIO");
+    expect(extratoPage).toContain("Todo o período");
+    expect(extratoPage).toContain("Período personalizado");
+    expect(extratoPage).toContain("expand_more");
+    expect(extratoPage).toContain("Importar extrato");
+    expect(extratoPage).toContain("Importe seu extrato");
+    expect(extratoPage).toContain("Escolha um arquivo");
+    expect(extratoPage).toContain("Ou arraste-o para este espaço");
+    expect(extratoPage).toContain("lerArquivoEscolhido");
+    expect(extratoPage).toContain("site do seu banco");
+    expect(extratoPage).toContain("Esse arquivo já foi importado nesta conta.");
+    expect(extratoPage).not.toContain("nomeBancoDaConta");
+    expect(extratoPage).not.toContain("lançamentos novos");
+    expect(extratoPage).not.toContain("lançamento novo");
+    expect(extratoPage).not.toContain("já estavam nesta conta");
+    expect(extratoPage).not.toContain("resumoImportacao.total");
+    expect(extratoPage).toContain('className="absolute h-0 w-0 opacity-0"');
+    expect(extratoPage).toContain("tabIndex={-1}");
+    expect(extratoPage).toContain("Do sistema");
+    expect(extratoPage).toContain("Do banco");
+    expect(extratoPage).toContain("extratoBancoImportar");
+    expect(extratoPage).toContain("não muda o saldo");
+    expect(extratoPage).not.toContain("Selecione a conta");
+    expect(extratoPage).not.toContain("FormSelect");
+    expect(extratoPage).not.toContain("MSG_EXTRATO_V2_SEM_SALDO_ACUMULADO");
+    expect(extratoPage).not.toContain("saldoAcumulado");
+    expect(extratoPage).not.toContain("deleteMovimento");
+    expect(extratoPage).not.toContain("trpc.financeiro.");
+    expect(extratoPage).not.toContain("listMovimentacoes");
+    expect(extratoPage).not.toContain("contas_financeiras");
     expect(page).not.toContain("deleteMovimento");
     expect(page).not.toContain("trpc.financeiro.");
-    expect(page).not.toContain("listMovimentacoes");
-    expect(page).not.toContain("contas_financeiras");
   });
 });
 
@@ -167,12 +210,12 @@ describe("caixaBancosV2 — edição e reativação", () => {
   it("edição cadastral não aceita saldo", () => {
     expect(validarEdicaoContaV2({ nome: "Caixa novo", tipo: "caixa", banco: "Sicoob" })).toEqual({
       ok: true,
-      payload: { nome: "Caixa novo", tipo: "caixa", banco: "Sicoob", agencia: null, numeroConta: null },
+      payload: { nome: "Caixa novo", tipo: "caixa", banco: "Sicoob", agencia: null, numeroConta: null, fazendaId: null },
     });
     expect(validarEdicaoContaV2({ nome: "", tipo: "caixa" }).ok).toBe(false);
-    expect(page).toContain("incluirAbertura={false}");
-    expect(page).toContain("contasUpdate");
-    expect(page).not.toContain("saldoAtual:");
+    expect(cadastro).toContain("incluirAbertura={!edicao}");
+    expect(cadastro).toContain("contasUpdate");
+    expect(cadastro).not.toContain("saldoAtual:");
     expect(router).toContain("contasUpdate");
     expect(router).not.toMatch(/contasUpdate:[\s\S]{0,400}saldoAbertura/);
   });
@@ -186,7 +229,19 @@ describe("caixaBancosV2 — edição e reativação", () => {
     expect(contasParaListagemCaixa(contas, 10, true).map(c => c.id)).toEqual([1]);
     expect(contasParaListagemCaixa(contas, 10, false).map(c => c.id)).toEqual([1, 2]);
     expect(page).toContain("contasReativar");
-    expect(page).toContain("Ocultar contas inativas");
+    expect(page).toContain("Saldo das contas");
+    expect(page).toContain("Todas as fazendas");
+    expect(page.indexOf('placeholder="Todas as fazendas"')).toBeLessThan(page.indexOf('placeholder="Situação"'));
+    expect(page).toContain('className="w-[160px] min-w-[140px]"');
+    expect(page).not.toContain('aria-label="Situação das contas"');
+    expect(exibirSelectFazendaCaixa(1)).toBe(false);
+    expect(exibirSelectFazendaCaixa(2)).toBe(true);
+    expect(contaVisivelNaFazenda({ fazendaId: 1 }, "todas")).toBe(true);
+    expect(contaVisivelNaFazenda({ fazendaId: null }, "4")).toBe(true);
+    expect(contaVisivelNaFazenda({ fazendaId: 4 }, "4")).toBe(true);
+    expect(contaVisivelNaFazenda({ fazendaId: 8 }, "4")).toBe(false);
+    expect(page).toContain("Pesquisar conta");
+    expect(page).not.toContain("Ocultar contas inativas");
     expect(page).not.toContain("deleteConta");
     expect(nucleo).toContain("async reativarConta");
     expect(nucleo).toContain("MSG_FIN_SALDO_INSUFICIENTE");

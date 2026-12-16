@@ -241,18 +241,20 @@ export function tituloEstaCancelado(linha: Pick<LinhaContasAPagar, "estado">): b
   return linha.estado === "cancelado";
 }
 
-export type SituacaoParcelaExibida = "Cancelado" | "Quitada" | "Parcial" | "Em aberto";
+export type SituacaoParcelaExibida = "Cancelado" | "Quitada" | "Parcial" | "Em aberto" | "Vencida";
 
 /** Rótulo da parcela com saldo e principal oficiais do V2. Estorno integral zera o principal. */
 export function rotuloSituacaoParcela(
-  parcela: Pick<ParcelaV2Oficial, "quitada" | "saldoPrincipal" | "principalLiquidado">,
+  parcela: Pick<ParcelaV2Oficial, "quitada" | "saldoPrincipal" | "principalLiquidado"> & Partial<Pick<ParcelaV2Oficial, "vencimento">>,
   titulo: Pick<TituloV2DetalheOficial, "estado">,
+  hojeISO?: string,
 ): SituacaoParcelaExibida {
   if (tituloEstaCancelado(titulo)) return "Cancelado";
   const saldo = toCentavos(parcela.saldoPrincipal);
   const pagoEfetivo = toCentavos(parcela.principalLiquidado);
   if (parcela.quitada || saldo <= 0) return "Quitada";
   if (pagoEfetivo > 0) return "Parcial";
+  if (hojeISO && parcela.vencimento && parcela.vencimento < hojeISO && saldo > 0) return "Vencida";
   return "Em aberto";
 }
 
@@ -260,8 +262,9 @@ export function rotuloSituacaoParcela(
 export function rotuloSituacaoLinha(
   linha: Pick<LinhaContasAPagar, "estado" | "situacao"> & Partial<Pick<
     LinhaContasAPagar,
-    "parcelaId" | "quitada" | "saldoAberto" | "principalLiquidado"
+    "parcelaId" | "quitada" | "saldoAberto" | "principalLiquidado" | "vencimento"
   >>,
+  hojeISO?: string,
 ): string {
   if (tituloEstaCancelado(linha)) return "Cancelado";
   if (
@@ -274,8 +277,10 @@ export function rotuloSituacaoLinha(
         quitada: linha.quitada === true,
         saldoPrincipal: linha.saldoAberto,
         principalLiquidado: linha.principalLiquidado,
+        vencimento: linha.vencimento ?? undefined,
       },
       { estado: linha.estado },
+      hojeISO,
     );
   }
   return rotuloSituacaoTitulo(linha.situacao);
@@ -438,9 +443,9 @@ export function opcoesSituacaoContasAPagar(): Array<{ value: ValorFiltroSituacao
   return [
     { value: FILTRO_ATIVOS, label: "Ativas" },
     { value: "em_aberto", label: "Em aberto" },
-    { value: "parcial", label: "Parcialmente pagas" },
+    { value: "parcial", label: "Parcial" },
     { value: FILTRO_VENCIDAS, label: "Vencidas" },
-    { value: "liquidado", label: "Pagas" },
+    { value: "liquidado", label: "Quitadas" },
     { value: FILTRO_CANCELADO, label: "Canceladas" },
   ];
 }
@@ -479,6 +484,14 @@ export function nomeFazendaDaLinha(
   return fazendas.find(fazenda => fazenda.id === fazendaOrigemId)?.nome ?? "—";
 }
 
+const ORIGENS_DE_TELA = new Set(["pagar", "receber", "ficha"]);
+
+function origemDaListagem(valor: string | null): string {
+  const origem = valor?.trim() ?? "";
+  if (!origem || ORIGENS_DE_TELA.has(origem)) return FILTRO_TODOS;
+  return origem;
+}
+
 const SITUACOES_FILTRO = new Set<string>([
   FILTRO_ATIVOS,
   FILTRO_CANCELADO,
@@ -500,7 +513,7 @@ export function filtrosContasAPagarDaQuery(search: string, hojeISO: string): Fil
     fazendaId: params.get("fazenda")?.trim() ?? FILTRO_TODOS,
     situacao,
     fornecedorId: params.get("fornecedor")?.trim() ?? FILTRO_TODOS,
-    origemTipo: params.get("origem")?.trim() ?? FILTRO_TODOS,
+    origemTipo: origemDaListagem(params.get("origem")),
     pesquisa: params.get("q")?.trim() ?? "",
     periodo: periodoDaQuery(params.get("mes")?.trim() ?? "", hojeISO),
   };
@@ -528,8 +541,55 @@ export function contasAPagarDetalhePath(
   return qs ? `${base}?${qs}` : base;
 }
 
+/** Volta da edição aberta pela ficha, sem o marcador de origem. */
+export function contasAPagarFichaPath(tituloId: number, search = ""): string {
+  const origem = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  origem.delete("editar");
+  origem.delete("receber");
+  origem.delete("parcela");
+  origem.delete("origem");
+  const qs = origem.toString();
+  const base = `${FINANCEIRO_CONTAS_A_PAGAR_PATH}/${tituloId}`;
+  return qs ? `${base}?${qs}` : base;
+}
+
+export function contasAPagarLancamentoPath(tituloId: number, parcelaId: number, search = ""): string {
+  const base = `${FINANCEIRO_CONTAS_A_PAGAR_PATH}/${tituloId}/lancamento`;
+  const origem = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  origem.delete("editar");
+  origem.delete("receber");
+  origem.set("parcela", String(parcelaId));
+  const qs = origem.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
+export function contasAPagarParcelaPath(tituloId: number, parcelaId: number, search = ""): string {
+  const base = `${FINANCEIRO_CONTAS_A_PAGAR_PATH}/${tituloId}/parcela/${parcelaId}`;
+  const origem = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  origem.delete("editar");
+  origem.delete("receber");
+  const qs = origem.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
 export function contasAPagarVoltarPath(search: string, hojeISO: string): string {
-  return contasAPagarListagemPath(filtrosContasAPagarDaQuery(search, hojeISO));
+  const bruto = search.startsWith("?") ? search.slice(1) : search;
+  const origem = new URLSearchParams(bruto);
+  const venc = origem.get("venc")?.trim() ?? "";
+  const de = origem.get("de")?.trim() ?? "";
+  const ate = origem.get("ate")?.trim() ?? "";
+  const filtros = filtrosContasAPagarDaQuery(bruto, hojeISO);
+  if (!venc && !de && !ate && !origem.get("mes")?.trim()) filtros.periodo = { tipo: "todas" };
+  if (venc || de || ate) filtros.periodo = { tipo: "todas" };
+  const base = contasAPagarListagemPath(filtros);
+  if (!venc && !de && !ate) return base;
+  const params = new URLSearchParams(base.split("?")[1] ?? "");
+  params.delete("mes");
+  if (venc) params.set("venc", venc);
+  if (de) params.set("de", de);
+  if (ate) params.set("ate", ate);
+  const qs = params.toString();
+  return qs ? `${FINANCEIRO_CONTAS_A_PAGAR_PATH}?${qs}` : FINANCEIRO_CONTAS_A_PAGAR_PATH;
 }
 
 export function idTituloContasAPagar(raw: string | undefined): number | null {

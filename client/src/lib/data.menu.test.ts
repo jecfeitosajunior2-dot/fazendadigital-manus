@@ -87,13 +87,11 @@ describe("menu lateral — Financeiro", () => {
       "Contas a Receber",
       "Contas a Pagar",
       "Caixa e Bancos",
-      "Relatórios",
     ]);
     expect(childPaths("Financeiro")).toEqual([
       "/financeiro/contas-a-receber",
       "/financeiro/contas-a-pagar",
       "/financeiro/v2/contas",
-      "/financeiro/relatorios",
     ]);
     expect(childLabels("Financeiro")).not.toContain("Visão Geral");
     expect(childLabels("Financeiro")).not.toContain("Pessoas");
@@ -114,9 +112,9 @@ describe("menu lateral — Relatórios independentes", () => {
     expect(menuItems.flatMap(i => i.children?.map(c => c.path) ?? [])).not.toContain("/relatorios/operacionais");
   });
 
-  it("Financeiro → Relatórios permanece", () => {
-    expect(childLabels("Financeiro")).toContain("Relatórios");
-    expect(childPaths("Financeiro")).toContain("/financeiro/relatorios");
+  it("Financeiro não lista Relatórios no menu lateral", () => {
+    expect(childLabels("Financeiro")).not.toContain("Relatórios");
+    expect(childPaths("Financeiro")).not.toContain("/financeiro/relatorios");
   });
 
   it("Painel de Controle permanece", () => {

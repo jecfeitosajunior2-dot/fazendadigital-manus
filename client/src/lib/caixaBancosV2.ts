@@ -15,9 +15,11 @@ import {
   type FinanceiroContaTipo,
 } from "@shared/financeiroNucleo";
 import {
+  MSG_CONTA_V2_FAZENDA,
   MSG_CONTA_V2_NOME,
   MSG_CONTA_V2_TIPO,
   contasVisiveisParaUsuario,
+  fazendaIdDoFormulario,
   parseSaldoAberturaContaV2,
   type ContaFinanceiraV2Oficial,
   type ErrosCadastroContaV2,
@@ -94,6 +96,23 @@ export function ordenarMovimentosExtrato(
     if (data !== 0) return data;
     return a.id - b.id;
   });
+}
+
+export function deslocarMesExtrato(anoMes: string, passo: number): string {
+  const [anoTexto, mesTexto] = anoMes.split("-");
+  const data = new Date(Number(anoTexto), Number(mesTexto) - 1 + passo, 1);
+  const ano = data.getFullYear();
+  const mes = String(data.getMonth() + 1).padStart(2, "0");
+  return `${ano}-${mes}`;
+}
+
+export function limitesMesExtrato(anoMes: string): { de: string; ate: string } {
+  const [anoTexto, mesTexto] = anoMes.split("-");
+  const ultimo = new Date(Number(anoTexto), Number(mesTexto), 0).getDate();
+  return {
+    de: `${anoTexto}-${mesTexto}-01`,
+    ate: `${anoTexto}-${mesTexto}-${String(ultimo).padStart(2, "0")}`,
+  };
 }
 
 export function periodoExtratoValido(filtro: Pick<FiltroExtratoV2, "de" | "ate">): boolean {
@@ -201,8 +220,8 @@ export function resumoTransferenciaCaixa(payload: TransferenciaCaixaValida, cont
 }
 
 export function validarEdicaoContaV2(
-  input: { nome: string; tipo: string; banco?: string; agencia?: string; numeroConta?: string },
-): { ok: true; payload: { nome: string; tipo: FinanceiroContaTipo; banco: string | null; agencia: string | null; numeroConta: string | null } }
+  input: { nome: string; tipo: string; banco?: string; agencia?: string; numeroConta?: string; fazendaId?: string },
+): { ok: true; payload: { nome: string; tipo: FinanceiroContaTipo; banco: string | null; agencia: string | null; numeroConta: string | null; fazendaId: number | null } }
   | { ok: false; erros: ErrosCadastroContaV2 } {
   const erros: ErrosCadastroContaV2 = {};
   const nome = input.nome.trim();
@@ -215,6 +234,8 @@ export function validarEdicaoContaV2(
   if (agencia.length > 20) erros.agencia = "A agência pode ter no máximo 20 caracteres.";
   const numeroConta = input.numeroConta?.trim() || "";
   if (numeroConta.length > 30) erros.numeroConta = "O número da conta pode ter no máximo 30 caracteres.";
+  const fazenda = fazendaIdDoFormulario(input.fazendaId);
+  if (!fazenda.ok) erros.fazendaId = MSG_CONTA_V2_FAZENDA;
   if (Object.keys(erros).length || !isFinanceiroContaTipo(input.tipo)) return { ok: false, erros };
   return {
     ok: true,
@@ -224,8 +245,25 @@ export function validarEdicaoContaV2(
       banco: banco || null,
       agencia: agencia || null,
       numeroConta: numeroConta || null,
+      fazendaId: fazenda.ok ? fazenda.fazendaId : null,
     },
   };
+}
+
+export function exibirSelectFazendaCaixa(quantidadeFazendas: number): boolean {
+  return quantidadeFazendas > 1;
+}
+
+/** Todas as fazendas mostra tudo. Uma fazenda mostra as contas dela e as da empresa. */
+export function contaVisivelNaFazenda(
+  conta: { fazendaId?: number | null },
+  fazendaId: string,
+): boolean {
+  const escolha = fazendaId.trim();
+  if (!escolha || escolha === "todas") return true;
+  if (!/^\d+$/.test(escolha)) return true;
+  const id = Number(escolha);
+  return conta.fazendaId == null || conta.fazendaId === id;
 }
 
 export function contasParaListagemCaixa(

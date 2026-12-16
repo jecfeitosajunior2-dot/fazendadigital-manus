@@ -1,47 +1,40 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
 import AppLayout from "@/components/AppLayout";
 import MobileCard from "@/components/MobileCard";
-import TableHorizontalScroll from "@/components/TableHorizontalScroll";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { FD_PRIMARY, FormInput, FormSelect } from "@/components/FormFields";
 import { SelectItem } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { formatDateBR, formatDateInputLocal } from "@/lib/date-utils";
+import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { cn, formatCurrencyBrl } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
 import {
+  FINANCEIRO_CONTAS_V2_NOVA_PATH,
   FINANCEIRO_CONTAS_V2_PATH,
   MSG_CONTAS_V2_CARREGANDO,
   MSG_CONTAS_V2_ERRO,
   MSG_INATIVAR_CONTA_V2,
   MSG_NENHUMA_CONTA_V2,
-  OPCOES_TIPO_CONTA_V2,
+  caminhoEditarContaV2,
+  caminhoExtratoContaV2,
   rotuloSituacaoContaV2,
   rotuloTipoContaV2,
-  validarCadastroContaV2,
   type ContaFinanceiraV2Oficial,
-  type ErrosCadastroContaV2,
 } from "@/lib/contasFinanceirasV2";
 import {
-  MSG_EXTRATO_V2_SEM_SALDO_ACUMULADO,
-  MSG_EXTRATO_V2_VAZIO,
   MSG_TRANSFERENCIA_OCUPADA,
   MSG_TRANSFERENCIA_RESULTADO_DESCONHECIDO,
+  contaVisivelNaFazenda,
   contasParaListagemCaixa,
-  deveOmitirSaldoAcumulado,
+  exibirSelectFazendaCaixa,
   novaChaveIdempotenciaTransferencia,
-  ordenarMovimentosExtrato,
-  origemMovimentoExtrato,
-  periodoExtratoValido,
   resumoTransferenciaCaixa,
-  rotuloDirecaoExtrato,
-  validarEdicaoContaV2,
   validarTransferenciaCaixaV2,
-  type ExtratoV2Oficial,
-  type FiltroExtratoV2,
   type TransferenciaCaixaValida,
 } from "@/lib/caixaBancosV2";
 
@@ -52,32 +45,65 @@ function formatarValorOficial(valor: string | number | null | undefined): string
   return formatCurrencyBrl(String(Math.round(n * 100)));
 }
 
-function classeSituacao(ativa: boolean): string {
-  return ativa ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500";
+type FiltroSituacaoConta = "ativas" | "inativas" | "todas";
+
+const FONTE_LISTA = "'Inter', sans-serif";
+const estiloCabecalho = { fontFamily: FONTE_LISTA, fontSize: "12px", fontWeight: 500 };
+const estiloInfo = { fontFamily: FONTE_LISTA, fontSize: "14px", fontWeight: 400 };
+const ROTULOS_SITUACAO_CONTA: Record<FiltroSituacaoConta, string> = {
+  ativas: "Ativas",
+  inativas: "Inativas",
+  todas: "Todas",
+};
+const COLUNAS_CAIXA = [
+  { key: "conta", label: "Conta", align: "left" as const },
+  { key: "tipo", label: "Tipo", align: "center" as const },
+  { key: "banco", label: "Banco", align: "left" as const },
+  { key: "saldo", label: "Saldo atual", align: "right" as const },
+  { key: "situacao", label: "Situação", align: "center" as const },
+  { key: "acoes", label: "Ações", align: "center" as const },
+];
+
+function corSituacaoConta(ativa: boolean): string {
+  return ativa ? "#16A34A" : "#6B7280";
 }
 
-const formVazio = () => ({
-  nome: "",
-  tipo: "",
-  saldoAbertura: "0,00",
-  dataSaldoAbertura: formatDateInputLocal(),
-  banco: "",
-  agencia: "",
-  numeroConta: "",
-});
+function textoAgenciaConta(conta: ContaFinanceiraV2Oficial): string {
+  const partes: string[] = [];
+  const agencia = conta.agencia?.trim();
+  const numero = conta.numeroConta?.trim();
+  if (agencia) partes.push(`Ag. ${agencia}`);
+  if (numero) partes.push(`Conta ${numero}`);
+  return partes.join(" · ");
+}
+
+function contaCombinaPesquisa(conta: ContaFinanceiraV2Oficial, pesquisa: string): boolean {
+  const termo = pesquisa.trim().toLocaleLowerCase("pt-BR");
+  if (!termo) return true;
+  const texto = [conta.nome, conta.banco, conta.agencia, conta.numeroConta]
+    .filter(Boolean)
+    .join(" ")
+    .toLocaleLowerCase("pt-BR");
+  return texto.includes(termo);
+}
+
+function somarSaldos(contas: readonly ContaFinanceiraV2Oficial[]): number {
+  const centavos = contas.reduce((soma, conta) => {
+    const n = Number(conta.saldoAtual);
+    if (!Number.isFinite(n)) return soma;
+    return soma + Math.round(n * 100);
+  }, 0);
+  return centavos / 100;
+}
 
 export default function ContasFinanceirasV2Page() {
   const [, setLocation] = useLocation();
   const { user } = useAuth();
   const confirm = useConfirm();
   const utils = trpc.useUtils();
-  const [formAberto, setFormAberto] = useState(false);
-  const [form, setForm] = useState(formVazio);
-  const [erros, setErros] = useState<ErrosCadastroContaV2>({});
-  const [somenteAtivas, setSomenteAtivas] = useState(false);
-  const [contaIdDetalhe, setContaIdDetalhe] = useState<number | null>(null);
-  const [contaEdicao, setContaEdicao] = useState<ContaFinanceiraV2Oficial | null>(null);
-  const [extratoFiltro, setExtratoFiltro] = useState<FiltroExtratoV2 | null>(null);
+  const [pesquisa, setPesquisa] = useState("");
+  const [filtroSituacao, setFiltroSituacao] = useState<FiltroSituacaoConta>("ativas");
+  const [filtroFazenda, setFiltroFazenda] = useState("todas");
   const [transferAberto, setTransferAberto] = useState(false);
   const [transferForm, setTransferForm] = useState({
     contaOrigemId: "",
@@ -93,56 +119,20 @@ export default function ContasFinanceirasV2Page() {
   } | null>(null);
 
   const consulta = trpc.financeiroV2.contasList.useQuery();
-  const detalhe = trpc.financeiroV2.contasGet.useQuery(
-    { id: contaIdDetalhe ?? 0 },
-    { enabled: contaIdDetalhe != null },
-  );
-  const extrato = trpc.financeiroV2.movimentosExtrato.useQuery(
-    {
-      contaId: extratoFiltro?.contaId || 0,
-      de: extratoFiltro?.de || undefined,
-      ate: extratoFiltro?.ate || undefined,
-    },
-    { enabled: Boolean(extratoFiltro && extratoFiltro.contaId && periodoExtratoValido(extratoFiltro)) },
-  );
-  const criar = trpc.financeiroV2.contasCreate.useMutation({
-    onSuccess: async () => {
-      toast.success("Conta financeira cadastrada.");
-      setFormAberto(false);
-      setForm(formVazio());
-      setErros({});
-      await utils.financeiroV2.contasList.invalidate();
-    },
-    onError: erro => toast.error(erro.message || "Não foi possível cadastrar a conta."),
-  });
-  const editar = trpc.financeiroV2.contasUpdate.useMutation({
-    onSuccess: async () => {
-      toast.success("Conta atualizada.");
-      setContaEdicao(null);
-      await Promise.all([
-        utils.financeiroV2.contasList.invalidate(),
-        contaIdDetalhe != null ? utils.financeiroV2.contasGet.invalidate({ id: contaIdDetalhe }) : Promise.resolve(),
-      ]);
-    },
-    onError: erro => toast.error(erro.message || "Não foi possível editar a conta."),
-  });
+  const fazendasQuery = trpc.fazendas.list.useQuery();
+  const fazendas = fazendasParaLancamento(fazendasQuery.data ?? []);
+  const mostrarFazenda = exibirSelectFazendaCaixa(fazendas.length);
   const inativar = trpc.financeiroV2.contasInativar.useMutation({
     onSuccess: async () => {
       toast.success("Conta inativada.");
-      await Promise.all([
-        utils.financeiroV2.contasList.invalidate(),
-        contaIdDetalhe != null ? utils.financeiroV2.contasGet.invalidate({ id: contaIdDetalhe }) : Promise.resolve(),
-      ]);
+      await utils.financeiroV2.contasList.invalidate();
     },
     onError: erro => toast.error(erro.message || "Não foi possível inativar a conta."),
   });
   const reativar = trpc.financeiroV2.contasReativar.useMutation({
     onSuccess: async () => {
       toast.success("Conta reativada.");
-      await Promise.all([
-        utils.financeiroV2.contasList.invalidate(),
-        contaIdDetalhe != null ? utils.financeiroV2.contasGet.invalidate({ id: contaIdDetalhe }) : Promise.resolve(),
-      ]);
+      await utils.financeiroV2.contasList.invalidate();
     },
     onError: erro => toast.error(erro.message || "Não foi possível reativar a conta."),
   });
@@ -158,63 +148,33 @@ export default function ContasFinanceirasV2Page() {
         dataTransferencia: formatDateInputLocal(),
         descricao: "",
       });
-      await Promise.all([
-        utils.financeiroV2.contasList.invalidate(),
-        extratoFiltro ? utils.financeiroV2.movimentosExtrato.invalidate() : Promise.resolve(),
-      ]);
+      await utils.financeiroV2.contasList.invalidate();
     },
     onError: erro => {
       toast.error(erro.message || MSG_TRANSFERENCIA_RESULTADO_DESCONHECIDO);
     },
   });
 
-  const contas = contasParaListagemCaixa(
-    (consulta.data ?? []) as ContaFinanceiraV2Oficial[],
-    user?.id,
-    somenteAtivas,
-  );
   const todasContas = contasParaListagemCaixa(
     (consulta.data ?? []) as ContaFinanceiraV2Oficial[],
     user?.id,
     false,
   );
-  const contaDetalhe = detalhe.data as ContaFinanceiraV2Oficial | undefined;
-  const extratoData = extrato.data as ExtratoV2Oficial | undefined;
-  const movimentos = useMemo(
-    () => ordenarMovimentosExtrato(extratoData?.movimentos ?? []),
-    [extratoData?.movimentos],
-  );
+  const contas = todasContas.filter(conta => {
+    if (filtroSituacao === "ativas" && !conta.ativa) return false;
+    if (filtroSituacao === "inativas" && conta.ativa) return false;
+    if (mostrarFazenda && !contaVisivelNaFazenda(conta, filtroFazenda)) return false;
+    return contaCombinaPesquisa(conta, pesquisa);
+  });
+  const textoSaldoContas = consulta.isLoading || consulta.error ? "—" : formatarValorOficial(somarSaldos(contas));
+  const textoVazio = todasContas.length === 0 ? MSG_NENHUMA_CONTA_V2 : "Nenhuma conta encontrada.";
 
-  const abrirCadastro = () => {
-    setForm(formVazio());
-    setErros({});
-    setFormAberto(true);
-  };
-
-  const enviarCadastro = () => {
-    const validado = validarCadastroContaV2(form);
-    if (!validado.ok) {
-      setErros(validado.erros);
-      return;
-    }
-    setErros({});
-    criar.mutate(validado.payload);
-  };
-
-  const enviarEdicao = () => {
-    if (!contaEdicao) return;
-    const validado = validarEdicaoContaV2(form);
-    if (!validado.ok) {
-      setErros(validado.erros);
-      return;
-    }
-    setErros({});
-    editar.mutate({ id: contaEdicao.id, ...validado.payload });
-  };
+  const abrirCadastro = () => setLocation(FINANCEIRO_CONTAS_V2_NOVA_PATH);
+  const abrirEdicao = (conta: Pick<ContaFinanceiraV2Oficial, "id">) => setLocation(caminhoEditarContaV2(conta.id));
 
   const pedirInativacao = async (conta: Pick<ContaFinanceiraV2Oficial, "id" | "nome" | "ativa">) => {
     if (!conta.ativa) return;
-    const ok = await confirm({
+    await confirm({
       title: "Inativar conta?",
       description: (
         <span>
@@ -227,7 +187,6 @@ export default function ContasFinanceirasV2Page() {
       variant: "warning",
       onConfirm: () => inativar.mutateAsync({ id: conta.id }),
     });
-    if (ok) setContaIdDetalhe(null);
   };
 
   const pedirReativacao = async (conta: Pick<ContaFinanceiraV2Oficial, "id" | "nome" | "ativa">) => {
@@ -245,23 +204,7 @@ export default function ContasFinanceirasV2Page() {
     });
   };
 
-  const abrirEdicao = (conta: ContaFinanceiraV2Oficial) => {
-    setContaEdicao(conta);
-    setForm({
-      nome: conta.nome,
-      tipo: conta.tipo,
-      saldoAbertura: String(conta.saldoAbertura),
-      dataSaldoAbertura: conta.dataSaldoAbertura,
-      banco: conta.banco ?? "",
-      agencia: conta.agencia ?? "",
-      numeroConta: conta.numeroConta ?? "",
-    });
-    setErros({});
-  };
-
-  const abrirExtrato = (contaId: number) => {
-    setExtratoFiltro({ contaId, de: "", ate: "" });
-  };
+  const abrirExtrato = (contaId: number) => setLocation(caminhoExtratoContaV2(contaId));
 
   const prepararTransferencia = () => {
     const validado = validarTransferenciaCaixaV2(transferForm, todasContas, user?.id);
@@ -290,32 +233,28 @@ export default function ContasFinanceirasV2Page() {
 
   return (
     <AppLayout>
-      <button
-        type="button"
-        onClick={() => setLocation("/admin/overview")}
-        className="mb-4 flex items-center gap-1.5 text-gray-500 hover:text-gray-800 transition-colors group"
-        aria-label="Voltar ao painel"
-      >
-        <span className="material-icons text-[18px] group-hover:-translate-x-0.5 transition-transform">arrow_back</span>
-        <span className="text-[13px]">Voltar ao painel</span>
-      </button>
-
-      <div className="bg-white rounded border border-gray-200 shadow-sm max-w-5xl" data-path={FINANCEIRO_CONTAS_V2_PATH}>
-        <div className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[11px] text-gray-500">Financeiro / Caixa e Bancos</p>
-            <h1 className="text-[20px] font-semibold text-gray-900 mt-0.5" style={{ fontFamily: "Fraunces, serif" }}>
-              Caixa e Bancos
-            </h1>
-            <p className="text-[12px] text-gray-500 mt-0.5">
-              Contas oficiais do Financeiro V2. O saldo exibido é o saldo atual do núcleo.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+      <div className="overflow-y-auto" style={{ maxHeight: "calc(100vh - 200px)" }}>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h1 style={{ fontFamily: FONTE_LISTA, fontSize: "24px", fontWeight: 600, color: "#172033" }}>
+            Caixa e Bancos
+          </h1>
+          <div className="flex items-center gap-3 flex-wrap">
+            <label className="relative block">
+              <span className="material-icons pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-gray-400">search</span>
+              <input
+                value={pesquisa}
+                onChange={evento => setPesquisa(evento.target.value)}
+                placeholder="Pesquisar conta"
+                aria-label="Pesquisar conta"
+                className="min-h-[44px] w-56 rounded border border-gray-200 bg-white pl-10 pr-3 text-gray-700 outline-none focus:border-[#4ECDC4]"
+                style={estiloInfo}
+              />
+            </label>
             <button
               type="button"
               onClick={() => setTransferAberto(true)}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-gray-200 text-[12px] font-semibold text-gray-700"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded border border-gray-200 bg-white px-3 text-gray-700"
+              style={{ fontFamily: FONTE_LISTA, fontSize: "14px", fontWeight: 600 }}
             >
               <span className="material-icons text-[16px]">swap_horiz</span>
               Transferir
@@ -323,51 +262,81 @@ export default function ContasFinanceirasV2Page() {
             <button
               type="button"
               onClick={abrirCadastro}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-[12px] font-semibold text-white"
-              style={{ backgroundColor: FD_PRIMARY }}
+              className="flex items-center justify-center gap-1 px-3 py-1.5 min-h-[44px] rounded text-white uppercase"
+              style={{ backgroundColor: "#4ECDC4", fontFamily: FONTE_LISTA, fontSize: "14px", fontWeight: 600 }}
             >
-              <span className="material-icons text-[16px]">add</span>
+              <span className="material-icons text-[14px]">add</span>
               Nova conta
             </button>
           </div>
         </div>
 
-        <div className="px-4 py-3 border-b border-gray-50">
-          <label className="inline-flex items-center gap-2 text-[12px] text-gray-600">
-            <input
-              type="checkbox"
-              checked={somenteAtivas}
-              onChange={evento => setSomenteAtivas(evento.target.checked)}
-            />
-            Ocultar contas inativas
-          </label>
+        <div className="mb-3 flex w-full flex-wrap items-center gap-3">
+          {mostrarFazenda ? (
+            <div className="w-[240px] min-w-[180px]">
+              <FormSelect
+                variant="light"
+                value={filtroFazenda || "todas"}
+                onChange={setFiltroFazenda}
+                placeholder="Todas as fazendas"
+                triggerClassName="h-11 min-h-[44px] text-[14px]"
+              >
+                <SelectItem value="todas">Todas as fazendas</SelectItem>
+                {fazendas.map(fazenda => (
+                  <SelectItem key={fazenda.id} value={String(fazenda.id)}>{fazenda.nome}</SelectItem>
+                ))}
+              </FormSelect>
+            </div>
+          ) : null}
+          <div className="w-[160px] min-w-[140px]">
+            <FormSelect
+              variant="light"
+              value={filtroSituacao}
+              onChange={valor => {
+                if (valor === "ativas" || valor === "inativas" || valor === "todas") setFiltroSituacao(valor);
+              }}
+              placeholder="Situação"
+              triggerClassName="h-11 min-h-[44px] text-[14px]"
+            >
+              {(["ativas", "inativas", "todas"] as const).map(opcao => (
+                <SelectItem key={opcao} value={opcao}>{ROTULOS_SITUACAO_CONTA[opcao]}</SelectItem>
+              ))}
+            </FormSelect>
+          </div>
+          <p className="ml-auto flex items-baseline gap-2" aria-label="Saldo das contas">
+            <span className="uppercase text-gray-500" style={estiloCabecalho}>Saldo das contas</span>
+            <span className="tabular-nums text-gray-800" style={{ fontFamily: FONTE_LISTA, fontSize: "16px", fontWeight: 600 }}>
+              {textoSaldoContas}
+            </span>
+          </p>
         </div>
 
-        <div className="px-4 py-4">
-          {consulta.isLoading ? (
-            <p className="text-[13px] text-gray-400">{MSG_CONTAS_V2_CARREGANDO}</p>
-          ) : consulta.error ? (
-            <p className="text-[13px] text-gray-600">{consulta.error.message || MSG_CONTAS_V2_ERRO}</p>
-          ) : contas.length === 0 ? (
-            <p className="text-[13px] text-gray-600">{MSG_NENHUMA_CONTA_V2}</p>
+        <div className="bg-white rounded shadow-sm border border-gray-100" data-path={FINANCEIRO_CONTAS_V2_PATH}>
+          {consulta.error ? (
+            <div className="px-4 py-16 text-center">
+              <p className="text-gray-600" style={estiloInfo}>{consulta.error.message || MSG_CONTAS_V2_ERRO}</p>
+            </div>
           ) : (
             <>
-              <div className="lg:hidden space-y-3">
-                {contas.map(conta => (
+              <div className="lg:hidden space-y-3 p-3">
+                {consulta.isLoading ? (
+                  <p className="px-1 py-6 text-center text-gray-400" style={estiloInfo}>{MSG_CONTAS_V2_CARREGANDO}</p>
+                ) : contas.length === 0 ? (
+                  <p className="px-1 py-10 text-center text-gray-400" style={estiloInfo}>{textoVazio}</p>
+                ) : contas.map(conta => (
                   <MobileCard
                     key={conta.id}
                     title={conta.nome}
                     subtitle={rotuloTipoContaV2(conta.tipo)}
-                    onClick={() => setContaIdDetalhe(conta.id)}
+                    onClick={() => abrirExtrato(conta.id)}
                     badge={
-                      <span className={cn("inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold", classeSituacao(conta.ativa))}>
+                      <span className="text-[12px] font-medium" style={{ color: corSituacaoConta(conta.ativa) }}>
                         {rotuloSituacaoContaV2(conta.ativa)}
                       </span>
                     }
                     fields={[
-                      { label: "Saldo atual", value: formatarValorOficial(conta.saldoAtual), emphasis: true },
                       { label: "Banco", value: conta.banco?.trim() || "—" },
-                      { label: "Fazenda", value: "—" },
+                      { label: "Saldo atual", value: formatarValorOficial(conta.saldoAtual), emphasis: true },
                     ]}
                     actions={[
                       { icon: "receipt_long", label: "Extrato", onClick: () => abrirExtrato(conta.id) },
@@ -379,232 +348,94 @@ export default function ContasFinanceirasV2Page() {
                   />
                 ))}
               </div>
-              <div className="hidden lg:block">
-                <TableHorizontalScroll fitWidth>
-                  <table className="w-full min-w-[860px] table-fixed text-[11px] border-collapse">
-                    <thead className="bg-gray-50 border-b border-gray-200">
-                      <tr>
-                        {["Nome", "Tipo", "Fazenda", "Saldo atual", "Situação", "Ações"].map(col => (
-                          <th
-                            key={col}
-                            className="px-3 py-2.5 text-left text-[10px] font-semibold text-gray-500 uppercase tracking-wide"
-                          >
-                            {col}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {contas.map(conta => (
-                        <tr
-                          key={conta.id}
-                          className="border-b border-gray-100 hover:bg-gray-50"
+              <div className="hidden lg:block overflow-x-auto">
+                <table className="w-full min-w-[860px] table-fixed border-collapse">
+                  <colgroup>
+                    <col style={{ width: "24%" }} />
+                    <col style={{ width: "16%" }} />
+                    <col style={{ width: "22%" }} />
+                    <col style={{ width: "16%" }} />
+                    <col style={{ width: "12%" }} />
+                    <col style={{ width: "10%" }} />
+                  </colgroup>
+                  <thead className="bg-gray-50 border-b border-gray-200">
+                    <tr>
+                      {COLUNAS_CAIXA.map(col => (
+                        <th
+                          key={col.key}
+                          className={cn(
+                            "px-3 py-2 uppercase text-gray-500",
+                            col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left",
+                          )}
+                          style={estiloCabecalho}
                         >
-                          <td className="px-3 py-2.5 text-gray-800 font-medium">
-                            <button type="button" className="hover:underline" onClick={() => setContaIdDetalhe(conta.id)}>
+                          {col.label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {consulta.isLoading ? (
+                      <tr>
+                        <td colSpan={COLUNAS_CAIXA.length} className="px-4 py-10 text-center text-gray-400" style={estiloInfo}>
+                          {MSG_CONTAS_V2_CARREGANDO}
+                        </td>
+                      </tr>
+                    ) : contas.length === 0 ? (
+                      <tr>
+                        <td colSpan={COLUNAS_CAIXA.length} className="px-4 py-10 text-center text-gray-400" style={estiloInfo}>
+                          {textoVazio}
+                        </td>
+                      </tr>
+                    ) : contas.map(conta => {
+                      const complemento = textoAgenciaConta(conta);
+                      return (
+                        <tr key={conta.id} className="border-t border-gray-50 hover:bg-gray-50/50">
+                          <td className="px-3 py-2.5 text-left">
+                            <button
+                              type="button"
+                              className="text-left hover:underline"
+                              style={{ ...estiloInfo, color: "#0E7490" }}
+                              onClick={() => abrirExtrato(conta.id)}
+                            >
                               {conta.nome}
                             </button>
                           </td>
-                          <td className="px-3 py-2.5 text-gray-700">{rotuloTipoContaV2(conta.tipo)}</td>
-                          <td className="px-3 py-2.5 text-gray-500">—</td>
-                          <td className="px-3 py-2.5 tabular-nums text-gray-800 font-medium">
+                          <td className="px-3 py-2.5 text-center text-gray-700" style={estiloInfo}>
+                            {rotuloTipoContaV2(conta.tipo)}
+                          </td>
+                          <td className="px-3 py-2.5 text-left">
+                            <div className="text-gray-800" style={estiloInfo}>{conta.banco?.trim() || "—"}</div>
+                            {complemento ? <div className="truncate text-[12px] text-gray-500">{complemento}</div> : null}
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums text-gray-800" style={estiloInfo}>
                             {formatarValorOficial(conta.saldoAtual)}
                           </td>
-                          <td className="px-3 py-2.5">
-                            <span className={cn("inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold", classeSituacao(conta.ativa))}>
+                          <td className="px-3 py-2.5 text-center">
+                            <span className="font-medium" style={{ ...estiloInfo, color: corSituacaoConta(conta.ativa) }}>
                               {rotuloSituacaoContaV2(conta.ativa)}
                             </span>
                           </td>
-                          <td className="px-3 py-2.5">
-                            <div className="flex flex-wrap justify-end gap-2">
-                              <Acao texto="Extrato" onClick={() => abrirExtrato(conta.id)} />
-                              <Acao texto="Editar" onClick={() => abrirEdicao(conta)} />
-                              {conta.ativa ? (
-                                <Acao texto="Inativar" perigo onClick={() => void pedirInativacao(conta)} />
-                              ) : (
-                                <Acao texto="Reativar" onClick={() => void pedirReativacao(conta)} />
-                              )}
-                            </div>
+                          <td className="px-3 py-2.5 text-center">
+                            <AcoesConta
+                              nome={conta.nome}
+                              onExtrato={() => abrirExtrato(conta.id)}
+                              onEditar={() => abrirEdicao(conta)}
+                              onSituacao={() => void (conta.ativa ? pedirInativacao(conta) : pedirReativacao(conta))}
+                              rotuloSituacao={conta.ativa ? "Inativar" : "Reativar"}
+                              perigo={conta.ativa}
+                            />
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </TableHorizontalScroll>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </>
           )}
         </div>
       </div>
-
-      <Dialog open={formAberto} onOpenChange={aberto => { if (!aberto) setFormAberto(false); }}>
-        <DialogContent className="max-w-lg bg-white p-0 gap-0">
-          <div className="px-4 py-3 border-b border-gray-100">
-            <DialogTitle className="text-[16px] font-semibold text-gray-900">Nova conta do caixa</DialogTitle>
-            <DialogDescription className="text-[12px] text-gray-500 mt-1">
-              Cadastro oficial do Financeiro. O saldo de abertura entra no saldo atual da conta.
-            </DialogDescription>
-          </div>
-          <form
-            className="px-4 py-4 space-y-3"
-            onSubmit={evento => {
-              evento.preventDefault();
-              enviarCadastro();
-            }}
-          >
-            <CamposConta form={form} setForm={setForm} erros={erros} incluirAbertura />
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" className="h-9 px-3 rounded-lg border border-gray-200 text-[12px] font-medium text-gray-700" onClick={() => setFormAberto(false)}>Cancelar</button>
-              <button type="submit" disabled={criar.isPending} className="h-9 px-3 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50" style={{ backgroundColor: FD_PRIMARY }}>
-                {criar.isPending ? "Salvando..." : "Cadastrar conta"}
-              </button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={contaEdicao != null} onOpenChange={aberto => { if (!aberto) setContaEdicao(null); }}>
-        <DialogContent className="max-w-lg bg-white p-0 gap-0">
-          <div className="px-4 py-3 border-b border-gray-100">
-            <DialogTitle className="text-[16px] font-semibold text-gray-900">Editar conta</DialogTitle>
-            <DialogDescription className="text-[12px] text-gray-500 mt-1">
-              Só dados cadastrais. O saldo não é alterado por esta tela.
-            </DialogDescription>
-          </div>
-          <form
-            className="px-4 py-4 space-y-3"
-            onSubmit={evento => {
-              evento.preventDefault();
-              enviarEdicao();
-            }}
-          >
-            <CamposConta form={form} setForm={setForm} erros={erros} incluirAbertura={false} />
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" className="h-9 px-3 rounded-lg border border-gray-200 text-[12px] font-medium text-gray-700" onClick={() => setContaEdicao(null)}>Cancelar</button>
-              <button type="submit" disabled={editar.isPending} className="h-9 px-3 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50" style={{ backgroundColor: FD_PRIMARY }}>
-                {editar.isPending ? "Salvando..." : "Salvar"}
-              </button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={contaIdDetalhe != null} onOpenChange={aberto => { if (!aberto) setContaIdDetalhe(null); }}>
-        <DialogContent className="max-w-md bg-white p-0 gap-0">
-          <div className="px-4 py-3 border-b border-gray-100">
-            <DialogTitle className="text-[16px] font-semibold text-gray-900">
-              {contaDetalhe?.nome || "Conta financeira"}
-            </DialogTitle>
-            <DialogDescription className="text-[12px] text-gray-500 mt-1">
-              Dados oficiais da conta. O saldo atual vem do Financeiro.
-            </DialogDescription>
-          </div>
-          <div className="px-4 py-4 space-y-3">
-            {detalhe.isLoading ? (
-              <p className="text-[13px] text-gray-400">{MSG_CONTAS_V2_CARREGANDO}</p>
-            ) : detalhe.error ? (
-              <p className="text-[13px] text-gray-600">{detalhe.error.message || MSG_CONTAS_V2_ERRO}</p>
-            ) : contaDetalhe ? (
-              <>
-                <p className="text-[13px] text-gray-800">
-                  {rotuloTipoContaV2(contaDetalhe.tipo)}
-                  {" · "}
-                  {rotuloSituacaoContaV2(contaDetalhe.ativa)}
-                </p>
-                <p className="text-[20px] font-semibold tabular-nums text-gray-900">
-                  {formatarValorOficial(contaDetalhe.saldoAtual)}
-                </p>
-                <p className="text-[12px] text-gray-500">
-                  Abertura {formatarValorOficial(contaDetalhe.saldoAbertura)} em {formatDateBR(contaDetalhe.dataSaldoAbertura)}
-                </p>
-                {contaDetalhe.banco ? <p className="text-[12px] text-gray-600">Banco {contaDetalhe.banco}</p> : null}
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button type="button" className="h-9 px-3 rounded-lg border border-gray-200 text-[12px] font-semibold text-gray-700" onClick={() => abrirExtrato(contaDetalhe.id)}>Extrato</button>
-                  <button type="button" className="h-9 px-3 rounded-lg border border-gray-200 text-[12px] font-semibold text-gray-700" onClick={() => abrirEdicao(contaDetalhe)}>Editar</button>
-                  {contaDetalhe.ativa ? (
-                    <button type="button" className="h-9 px-3 rounded-lg border border-amber-200 text-[12px] font-semibold text-amber-800" onClick={() => void pedirInativacao(contaDetalhe)}>Inativar conta</button>
-                  ) : (
-                    <button type="button" className="h-9 px-3 rounded-lg border border-gray-200 text-[12px] font-semibold text-gray-700" onClick={() => void pedirReativacao(contaDetalhe)}>Reativar conta</button>
-                  )}
-                </div>
-              </>
-            ) : null}
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={extratoFiltro != null} onOpenChange={aberto => { if (!aberto) setExtratoFiltro(null); }}>
-        <DialogContent className="max-w-3xl bg-white p-0 gap-0">
-          <div className="px-4 py-3 border-b border-gray-100">
-            <DialogTitle className="text-[16px] font-semibold text-gray-900">Extrato</DialogTitle>
-            <DialogDescription className="text-[12px] text-gray-500 mt-1">
-              Movimentações oficiais do Financeiro V2. Sem exclusão e sem lançamento manual.
-            </DialogDescription>
-          </div>
-          <div className="px-4 py-4 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <Campo label="Conta">
-                <FormSelect
-                  variant="light"
-                  modal={false}
-                  value={String(extratoFiltro?.contaId ?? "")}
-                  onChange={contaId => setExtratoFiltro(atual => ({ ...(atual ?? { de: "", ate: "" }), contaId: Number(contaId) || "" }))}
-                >
-                  {todasContas.map(conta => (
-                    <SelectItem key={conta.id} value={String(conta.id)}>{conta.nome}</SelectItem>
-                  ))}
-                </FormSelect>
-              </Campo>
-              <Campo label="De">
-                <FormInput variant="light" type="date" value={extratoFiltro?.de ?? ""} onChange={de => setExtratoFiltro(atual => atual ? { ...atual, de } : atual)} />
-              </Campo>
-              <Campo label="Até">
-                <FormInput variant="light" type="date" value={extratoFiltro?.ate ?? ""} onChange={ate => setExtratoFiltro(atual => atual ? { ...atual, ate } : atual)} />
-              </Campo>
-            </div>
-            {extratoData ? (
-              <p className="text-[13px] text-gray-700">
-                Saldo atual: <strong>{formatarValorOficial(extratoData.saldoAtual)}</strong>
-              </p>
-            ) : null}
-            {extratoFiltro && deveOmitirSaldoAcumulado(extratoFiltro) ? (
-              <p className="text-[11px] text-gray-500">{MSG_EXTRATO_V2_SEM_SALDO_ACUMULADO}</p>
-            ) : null}
-            {extrato.isLoading ? (
-              <p className="text-[13px] text-gray-400">{MSG_CONTAS_V2_CARREGANDO}</p>
-            ) : extrato.error ? (
-              <p className="text-[13px] text-gray-600">{extrato.error.message}</p>
-            ) : movimentos.length === 0 ? (
-              <p className="text-[13px] text-gray-600">{MSG_EXTRATO_V2_VAZIO}</p>
-            ) : (
-              <TableHorizontalScroll fitWidth>
-                <table className="w-full min-w-[680px] text-[11px] border-collapse">
-                  <thead className="bg-gray-50 border-b border-gray-200">
-                    <tr>
-                      {["Data", "Descrição", "Tipo", "Origem", "Valor"].map(col => (
-                        <th key={col} className="px-3 py-2 text-left text-[10px] font-semibold text-gray-500 uppercase">{col}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {movimentos.map(mov => (
-                      <tr key={mov.id} className="border-b border-gray-100">
-                        <td className="px-3 py-2 text-gray-700">{formatDateBR(mov.dataMovimento)}</td>
-                        <td className="px-3 py-2 text-gray-800">{mov.descricao}</td>
-                        <td className={cn("px-3 py-2 font-medium", mov.direcao === "entrada" ? "text-emerald-700" : "text-red-700")}>
-                          {rotuloDirecaoExtrato(mov.direcao)}
-                        </td>
-                        <td className="px-3 py-2 text-gray-600">{origemMovimentoExtrato(mov)}</td>
-                        <td className="px-3 py-2 tabular-nums text-gray-800">{formatarValorOficial(mov.valor)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TableHorizontalScroll>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={transferAberto} onOpenChange={aberto => {
         if (!aberto && !transferir.isPending) {
@@ -686,66 +517,49 @@ export default function ContasFinanceirasV2Page() {
   );
 }
 
-function Acao({ texto, onClick, perigo }: { texto: string; onClick: () => void; perigo?: boolean }) {
-  return (
-    <button
-      type="button"
-      className={cn("text-[11px] font-semibold hover:underline", perigo ? "text-amber-800" : "text-[#2D5A5A]")}
-      onClick={evento => {
-        evento.stopPropagation();
-        onClick();
-      }}
-    >
-      {texto}
-    </button>
-  );
-}
-
-function CamposConta({
-  form,
-  setForm,
-  erros,
-  incluirAbertura,
+function AcoesConta({
+  nome,
+  onExtrato,
+  onEditar,
+  onSituacao,
+  rotuloSituacao,
+  perigo,
 }: {
-  form: ReturnType<typeof formVazio>;
-  setForm: (fn: (atual: ReturnType<typeof formVazio>) => ReturnType<typeof formVazio>) => void;
-  erros: ErrosCadastroContaV2;
-  incluirAbertura: boolean;
+  nome: string;
+  onExtrato: () => void;
+  onEditar: () => void;
+  onSituacao: () => void;
+  rotuloSituacao: string;
+  perigo: boolean;
 }) {
+  const item = "text-[12px] cursor-pointer text-[#586168] focus:text-white data-[highlighted]:text-white";
+  const parar = (evento: { stopPropagation: () => void }, acao: () => void) => {
+    evento.stopPropagation();
+    acao();
+  };
   return (
-    <>
-      <Campo label="Nome da conta" erro={erros.nome}>
-        <FormInput variant="light" required value={form.nome} invalid={Boolean(erros.nome)} onChange={nome => setForm(atual => ({ ...atual, nome }))} />
-      </Campo>
-      <Campo label="Tipo" erro={erros.tipo}>
-        <FormSelect variant="light" required modal={false} value={form.tipo} invalid={Boolean(erros.tipo)} placeholder="Selecione o tipo" onChange={tipo => setForm(atual => ({ ...atual, tipo }))}>
-          {OPCOES_TIPO_CONTA_V2.map(opcao => (
-            <SelectItem key={opcao.value} value={opcao.value}>{opcao.label}</SelectItem>
-          ))}
-        </FormSelect>
-      </Campo>
-      {incluirAbertura ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Campo label="Saldo de abertura" erro={erros.saldoAbertura}>
-            <FormInput variant="light" required inputMode="decimal" value={form.saldoAbertura} invalid={Boolean(erros.saldoAbertura)} onChange={saldoAbertura => setForm(atual => ({ ...atual, saldoAbertura }))} />
-          </Campo>
-          <Campo label="Data do saldo de abertura" erro={erros.dataSaldoAbertura}>
-            <FormInput variant="light" required type="date" value={form.dataSaldoAbertura} invalid={Boolean(erros.dataSaldoAbertura)} onChange={dataSaldoAbertura => setForm(atual => ({ ...atual, dataSaldoAbertura }))} />
-          </Campo>
-        </div>
-      ) : null}
-      <Campo label="Banco (opcional)" erro={erros.banco}>
-        <FormInput variant="light" value={form.banco} invalid={Boolean(erros.banco)} onChange={banco => setForm(atual => ({ ...atual, banco }))} />
-      </Campo>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <Campo label="Agência (opcional)" erro={erros.agencia}>
-          <FormInput variant="light" value={form.agencia} invalid={Boolean(erros.agencia)} onChange={agencia => setForm(atual => ({ ...atual, agencia }))} />
-        </Campo>
-        <Campo label="Número da conta (opcional)" erro={erros.numeroConta}>
-          <FormInput variant="light" value={form.numeroConta} invalid={Boolean(erros.numeroConta)} onChange={numeroConta => setForm(atual => ({ ...atual, numeroConta }))} />
-        </Campo>
-      </div>
-    </>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex h-10 w-10 items-center justify-center rounded text-gray-600 hover:bg-gray-100 hover:text-gray-800"
+          aria-label={`Ações de ${nome}`}
+          onClick={evento => evento.stopPropagation()}
+        >
+          <span className="material-icons text-[20px]">more_vert</span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" side="bottom" collisionPadding={8} className="min-w-[160px] z-[100]">
+        <DropdownMenuItem className={item} onClick={evento => parar(evento, onExtrato)}>Extrato</DropdownMenuItem>
+        <DropdownMenuItem className={item} onClick={evento => parar(evento, onEditar)}>Editar</DropdownMenuItem>
+        <DropdownMenuItem
+          className={perigo ? "text-[12px] cursor-pointer text-[#DC2626] focus:text-white data-[highlighted]:text-white" : item}
+          onClick={evento => parar(evento, onSituacao)}
+        >
+          {rotuloSituacao}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

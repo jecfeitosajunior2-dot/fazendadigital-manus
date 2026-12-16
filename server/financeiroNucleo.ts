@@ -6,6 +6,7 @@ import {
   financeiroCategorias,
   financeiroCentrosCusto,
   financeiroContas,
+  financeiroExtratoBanco,
   financeiroLiquidacaoAlocacoes,
   financeiroLiquidacoes,
   financeiroMovimentos,
@@ -47,7 +48,9 @@ import {
   MSG_FIN_CONTA_ABERTURA_TRAVADA,
   MSG_FIN_CONTA_INATIVA,
   MSG_FIN_CONTA_NAO_ENCONTRADA,
+  MSG_FIN_CONTA_OUTRA_FAZENDA,
   MSG_FIN_SALDO_INSUFICIENTE,
+  fazendaIdNormalizado,
   MSG_FIN_DATA_ANTES_ABERTURA,
   MSG_FIN_ESCOPO,
   MSG_FIN_FAZENDA_INVALIDA,
@@ -60,6 +63,9 @@ import {
   MSG_FIN_MOVIMENTO_LIQUIDACAO,
   MSG_FIN_ORIGEM_DUPLICADA,
   MSG_FIN_OVERPAYMENT,
+  MSG_FIN_LANCAMENTO_COM_BAIXA,
+  MSG_FIN_LANCAMENTO_COMPARTILHADO,
+  MSG_FIN_LANCAMENTO_ORIGEM,
   MSG_FIN_PARCELA_COM_RECEBIMENTO,
   MSG_FIN_PARCELA_NAO_ENCONTRADA,
   MSG_FIN_PARCELAS_SOMA,
@@ -188,6 +194,7 @@ function mapContaFromLock(row: Record<string, unknown>): FinContaRow {
     banco: row.banco == null ? null : String(row.banco),
     agencia: row.agencia == null ? null : String(row.agencia),
     numeroConta: row.numeroConta == null ? null : String(row.numeroConta),
+    fazendaId: row.fazendaId == null || row.fazendaId === "" ? null : Number(row.fazendaId),
     saldoAbertura: String(row.saldoAbertura ?? "0"),
     dataSaldoAbertura: mysqlDateStr(row.dataSaldoAbertura),
     ativa: mysqlBool(row.ativa),
@@ -274,6 +281,7 @@ export type FinContaRow = {
   banco: string | null;
   agencia: string | null;
   numeroConta: string | null;
+  fazendaId: number | null;
   saldoAbertura: string;
   dataSaldoAbertura: string;
   ativa: boolean;
@@ -431,6 +439,7 @@ export type FinanceiroNucleoTx = {
     banco: string | null;
     agencia: string | null;
     numeroConta: string | null;
+    fazendaId: number | null;
     saldoAbertura?: string;
     dataSaldoAbertura?: string;
   }): Promise<void>;
@@ -474,6 +483,10 @@ export type FinanceiroNucleoTx = {
   insertParcela(row: Omit<FinParcelaRow, "id">): Promise<number>;
   deleteParcelasTitulo(userId: number, tituloId: number): Promise<void>;
   deleteParcela?(userId: number, id: number): Promise<void>;
+  deleteTitulo?(userId: number, id: number): Promise<void>;
+  deleteAlocacoesDasParcelas?(userId: number, parcelaIds: number[]): Promise<void>;
+  deleteMovimentosDasLiquidacoes?(userId: number, liquidacaoIds: number[]): Promise<void>;
+  deleteLiquidacoes?(userId: number, ids: number[]): Promise<void>;
 
   findLiquidacao(userId: number, id: number): Promise<FinLiquidacaoRow | null>;
   listLiquidacoesPorIds(userId: number, ids: number[]): Promise<FinLiquidacaoRow[]>;
@@ -1018,6 +1031,13 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
     return tituloTemLiquidacaoEfetiva(tx, userId, tituloId);
   }
 
+  async function fazendaDaConta(tx: FinanceiroNucleoTx, userId: number, fazendaId?: number | null) {
+    if (fazendaId == null) return null;
+    const fazenda = await tx.findFazenda(userId, fazendaId);
+    if (!fazenda) toTrpc("A fazenda escolhida não está disponível.");
+    return fazendaId;
+  }
+
   return {
     async criarContaFinanceira(userId: number, input: {
       nome: string;
@@ -1025,6 +1045,7 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
       banco?: string | null;
       agencia?: string | null;
       numeroConta?: string | null;
+      fazendaId?: number | null;
       saldoAbertura: number;
       dataSaldoAbertura: string;
     }, sessao?: SessaoFinanceiro) {
@@ -1034,6 +1055,7 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
       if (!nome) toTrpc("Informe o nome da conta.");
       return store.transaction(async tx => {
         await abrirSessaoFinanceiro(tx, userId, sessao);
+        const fazendaId = await fazendaDaConta(tx, userId, input.fazendaId);
         const id = await tx.insertConta({
           userId,
           nome,
@@ -1041,6 +1063,7 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
           banco: input.banco?.trim() || null,
           agencia: input.agencia?.trim() || null,
           numeroConta: input.numeroConta?.trim() || null,
+          fazendaId,
           saldoAbertura: persistirValor(input.saldoAbertura),
           dataSaldoAbertura: input.dataSaldoAbertura,
           ativa: true,
@@ -1091,6 +1114,7 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
       banco?: string | null;
       agencia?: string | null;
       numeroConta?: string | null;
+      fazendaId?: number | null;
       saldoAbertura?: number;
       dataSaldoAbertura?: string;
     }, sessao?: SessaoFinanceiro) {
@@ -1108,6 +1132,7 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
           banco: string | null;
           agencia: string | null;
           numeroConta: string | null;
+          fazendaId: number | null;
           saldoAbertura?: string;
           dataSaldoAbertura?: string;
         } = {
@@ -1116,6 +1141,7 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
           banco: input.banco?.trim() || null,
           agencia: input.agencia?.trim() || null,
           numeroConta: input.numeroConta?.trim() || null,
+          fazendaId: await fazendaDaConta(tx, userId, input.fazendaId),
         };
         const mudaAbertura = input.saldoAbertura != null
           || (input.dataSaldoAbertura != null && input.dataSaldoAbertura !== conta.dataSaldoAbertura);
@@ -1576,6 +1602,13 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
         if (titulos.some(t => t.tipo !== tipoEsperado)) toTrpc(MSG_FIN_TIPO_LIQUIDACAO);
         if (new Set(titulos.map(t => t.tipo)).size > 1) toTrpc(MSG_FIN_TIPOS_MISTURADOS);
         if (new Set(titulos.map(t => t.pessoaId)).size > 1) toTrpc(MSG_FIN_PESSOAS_MISTURADAS);
+        const fazendaConta = fazendaIdNormalizado(conta.fazendaId);
+        if (
+          fazendaConta != null
+          && titulos.some((titulo) => fazendaIdNormalizado(titulo.fazendaOrigemId) !== fazendaConta)
+        ) {
+          toTrpc(MSG_FIN_CONTA_OUTRA_FAZENDA);
+        }
         const pessoaId = titulos[0]!.pessoaId;
 
         const caixas: number[] = [];
@@ -1673,7 +1706,7 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
         if (!titulo) toTrpc(MSG_FIN_TITULO_NAO_ENCONTRADO, "NOT_FOUND");
         assertUser(titulo.userId, userId);
         fecharFazendasFinanceiro(acesso, [titulo.fazendaOrigemId]);
-        if (titulo.tipo !== "receber") toTrpc("Este registro não é uma conta a receber.");
+        if (titulo.tipo !== "receber" && titulo.tipo !== "pagar") toTrpc("Este registro não é uma conta a receber.");
         if (titulo.estado === "cancelado") toTrpc(MSG_FIN_TITULO_CANCELADO);
         const parcelas = await tx.listParcelasTitulo(userId, titulo.id);
         const parcela = parcelas.find(item => item.id === input.parcelaId) ?? null;
@@ -1734,7 +1767,12 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
             }]);
           }
         }
-        return { success: true as const, valorOriginal: persistirValor(fromCentavos(total)) };
+        return {
+          success: true as const,
+          valorOriginal: persistirValor(fromCentavos(total)),
+          parcelaComRecebimento: recebida,
+          anexoNoLancamento: parcelas.length <= 1,
+        };
       });
     },
 
@@ -1752,7 +1790,7 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
         if (!titulo) toTrpc(MSG_FIN_TITULO_NAO_ENCONTRADO, "NOT_FOUND");
         assertUser(titulo.userId, userId);
         fecharFazendasFinanceiro(acesso, [titulo.fazendaOrigemId]);
-        if (titulo.tipo !== "receber") toTrpc("Este registro não é uma conta a receber.");
+        if (titulo.tipo !== "receber" && titulo.tipo !== "pagar") toTrpc("Este registro não é uma conta a receber.");
         if (titulo.estado === "cancelado") toTrpc(MSG_FIN_TITULO_CANCELADO);
         const parcelas = await tx.listParcelasTitulo(userId, titulo.id);
         const parcela = parcelas.find(item => item.id === input.parcelaId) ?? null;
@@ -1793,6 +1831,44 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
       });
     },
 
+    async excluirLancamentoReceita(userId: number, input: { tituloId: number }, sessao?: SessaoFinanceiro) {
+      return store.transaction(async tx => {
+        if (!tx.deleteTitulo || !tx.deleteAlocacoesDasParcelas || !tx.deleteMovimentosDasLiquidacoes || !tx.deleteLiquidacoes) {
+          toTrpc("O banco de dados está indisponível. Nenhum valor foi consultado ou alterado.", "PRECONDITION_FAILED");
+        }
+        const acesso = await abrirSessaoFinanceiro(tx, userId, sessao);
+        const locked = await tx.lockTitulos(userId, [input.tituloId]);
+        const titulo = locked[0] ?? null;
+        if (!titulo) toTrpc(MSG_FIN_TITULO_NAO_ENCONTRADO, "NOT_FOUND");
+        assertUser(titulo.userId, userId);
+        fecharFazendasFinanceiro(acesso, [titulo.fazendaOrigemId]);
+        if (titulo.tipo !== "receber" && titulo.tipo !== "pagar") toTrpc("Este registro não é uma conta a receber.");
+        if (titulo.estado === "cancelado") toTrpc(MSG_FIN_TITULO_CANCELADO);
+        if (titulo.origemTipo !== FINANCEIRO_ORIGEM_MANUAL) toTrpc(MSG_FIN_LANCAMENTO_ORIGEM);
+        const parcelas = await tx.listParcelasTitulo(userId, titulo.id);
+        const parcelaIds = idsUnicosOrdenados(parcelas.map(item => item.id));
+        if (parcelaIds.length) await tx.lockParcelas(userId, parcelaIds);
+        if (await tituloTemLiquidacaoEfetiva(tx, userId, titulo.id, true)) toTrpc(MSG_FIN_LANCAMENTO_COM_BAIXA);
+        const alocs = parcelaIds.length
+          ? await tx.listAlocacoesPorParcelas(userId, parcelaIds, true)
+          : [];
+        const liquidacaoIds = idsUnicosOrdenados(alocs.map(item => item.liquidacaoId));
+        for (const liquidacaoId of liquidacaoIds) {
+          const todas = await tx.listAlocacoesLiquidacao(userId, liquidacaoId);
+          if (todas.some(item => !parcelaIds.includes(item.parcelaId))) toTrpc(MSG_FIN_LANCAMENTO_COMPARTILHADO);
+        }
+        if (liquidacaoIds.length) {
+          await tx.deleteMovimentosDasLiquidacoes!(userId, liquidacaoIds);
+          await tx.deleteAlocacoesDasParcelas!(userId, parcelaIds);
+          await tx.deleteLiquidacoes!(userId, liquidacaoIds);
+        }
+        await tx.deleteApropriacoes(userId, titulo.id);
+        if (parcelaIds.length) await tx.deleteParcelasTitulo(userId, titulo.id);
+        await tx.deleteTitulo!(userId, titulo.id);
+        return { success: true as const };
+      });
+    },
+
     async atualizarLancamentoReceita(userId: number, input: {
       tituloId: number;
       descricao: string;
@@ -1829,7 +1905,7 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
         if (!titulo) toTrpc(MSG_FIN_TITULO_NAO_ENCONTRADO, "NOT_FOUND");
         assertUser(titulo.userId, userId);
         fecharFazendasFinanceiro(acesso, [titulo.fazendaOrigemId]);
-        if (titulo.tipo !== "receber") toTrpc("Este registro não é uma conta a receber.");
+        if (titulo.tipo !== "receber" && titulo.tipo !== "pagar") toTrpc("Este registro não é uma conta a receber.");
         if (titulo.estado === "cancelado") toTrpc(MSG_FIN_TITULO_CANCELADO);
         const fazendaNova = input.fazendaOrigemId;
         if (!Number.isInteger(fazendaNova) || fazendaNova <= 0) toTrpc(MSG_FIN_FAZENDA_OBRIGATORIA);
@@ -2408,6 +2484,7 @@ function mapConta(row: typeof financeiroContas.$inferSelect): FinContaRow {
     banco: row.banco,
     agencia: row.agencia,
     numeroConta: row.numeroConta,
+    fazendaId: row.fazendaId ?? null,
     saldoAbertura: String(row.saldoAbertura ?? "0"),
     dataSaldoAbertura: String(row.dataSaldoAbertura),
     ativa: Boolean(row.ativa),
@@ -2443,6 +2520,7 @@ export function createFinanceiroNucleoTxFromDrizzle(drizzleTx: FinanceiroDrizzle
               banco,
               agencia,
               numero_conta AS numeroConta,
+              fazenda_id AS fazendaId,
               saldo_abertura AS saldoAbertura,
               DATE_FORMAT(data_saldo_abertura, '%Y-%m-%d') AS dataSaldoAbertura,
               ativa,
@@ -2598,6 +2676,7 @@ export function createFinanceiroNucleoTxFromDrizzle(drizzleTx: FinanceiroDrizzle
             banco: row.banco,
             agencia: row.agencia,
             numeroConta: row.numeroConta,
+            fazendaId: row.fazendaId,
             saldoAbertura: row.saldoAbertura,
             dataSaldoAbertura: row.dataSaldoAbertura,
             ativa: row.ativa,
@@ -2617,6 +2696,7 @@ export function createFinanceiroNucleoTxFromDrizzle(drizzleTx: FinanceiroDrizzle
               banco: patch.banco,
               agencia: patch.agencia,
               numeroConta: patch.numeroConta,
+              fazendaId: patch.fazendaId,
               ...(patch.saldoAbertura != null ? { saldoAbertura: patch.saldoAbertura } : {}),
               ...(patch.dataSaldoAbertura != null ? { dataSaldoAbertura: patch.dataSaldoAbertura } : {}),
             })
@@ -2797,6 +2877,56 @@ export function createFinanceiroNucleoTxFromDrizzle(drizzleTx: FinanceiroDrizzle
         async deleteParcela(userId, id) {
           await drizzleTx.delete(financeiroParcelas)
             .where(and(eq(financeiroParcelas.id, id), eq(financeiroParcelas.userId, userId)));
+        },
+        async deleteTitulo(userId, id) {
+          await drizzleTx.delete(financeiroTitulos)
+            .where(and(eq(financeiroTitulos.id, id), eq(financeiroTitulos.userId, userId)));
+        },
+        async deleteAlocacoesDasParcelas(userId, parcelaIds) {
+          if (!parcelaIds.length) return;
+          await drizzleTx.delete(financeiroLiquidacaoAlocacoes)
+            .where(and(
+              eq(financeiroLiquidacaoAlocacoes.userId, userId),
+              inArray(financeiroLiquidacaoAlocacoes.parcelaId, parcelaIds),
+            ));
+        },
+        async deleteMovimentosDasLiquidacoes(userId, liquidacaoIds) {
+          if (!liquidacaoIds.length) return;
+          const daLiquidacao = await drizzleTx.select({ id: financeiroMovimentos.id }).from(financeiroMovimentos)
+            .where(and(eq(financeiroMovimentos.userId, userId), inArray(financeiroMovimentos.liquidacaoId, liquidacaoIds)));
+          const ids = daLiquidacao.map(item => item.id);
+          if (!ids.length) return;
+          const filhos = await drizzleTx.select({ id: financeiroMovimentos.id }).from(financeiroMovimentos)
+            .where(and(eq(financeiroMovimentos.userId, userId), inArray(financeiroMovimentos.movimentoOriginalId, ids)));
+          const filhoIds = filhos.map(item => item.id);
+          const todos = [...new Set([...filhoIds, ...ids])];
+          await drizzleTx.update(financeiroExtratoBanco)
+            .set({ movimentoId: null })
+            .where(and(eq(financeiroExtratoBanco.userId, userId), inArray(financeiroExtratoBanco.movimentoId, todos)));
+          if (filhoIds.length) {
+            await drizzleTx.delete(financeiroMovimentos)
+              .where(and(eq(financeiroMovimentos.userId, userId), inArray(financeiroMovimentos.id, filhoIds)));
+          }
+          await drizzleTx.delete(financeiroMovimentos)
+            .where(and(eq(financeiroMovimentos.userId, userId), inArray(financeiroMovimentos.liquidacaoId, liquidacaoIds)));
+        },
+        async deleteLiquidacoes(userId, ids) {
+          if (!ids.length) return;
+          const rows = await drizzleTx.select({
+            id: financeiroLiquidacoes.id,
+            liquidacaoOriginalId: financeiroLiquidacoes.liquidacaoOriginalId,
+          }).from(financeiroLiquidacoes)
+            .where(and(eq(financeiroLiquidacoes.userId, userId), inArray(financeiroLiquidacoes.id, ids)));
+          const estornos = rows.filter(item => item.liquidacaoOriginalId != null).map(item => item.id);
+          const originais = rows.filter(item => item.liquidacaoOriginalId == null).map(item => item.id);
+          if (estornos.length) {
+            await drizzleTx.delete(financeiroLiquidacoes)
+              .where(and(eq(financeiroLiquidacoes.userId, userId), inArray(financeiroLiquidacoes.id, estornos)));
+          }
+          if (originais.length) {
+            await drizzleTx.delete(financeiroLiquidacoes)
+              .where(and(eq(financeiroLiquidacoes.userId, userId), inArray(financeiroLiquidacoes.id, originais)));
+          }
         },
         async findLiquidacao(userId, id) {
           const [row] = await drizzleTx.select().from(financeiroLiquidacoes)

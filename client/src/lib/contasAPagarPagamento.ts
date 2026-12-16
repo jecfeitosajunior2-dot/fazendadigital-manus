@@ -8,6 +8,9 @@ import { dinheiroPositivo, fromCentavos, toCentavos } from "@shared/financeiroMo
 import {
   MSG_FIN_CONTA_INATIVA,
   MSG_FIN_CONTA_NAO_ENCONTRADA,
+  MSG_FIN_CONTA_OUTRA_FAZENDA,
+  contaDaMesmaFazenda,
+  fazendaIdNormalizado,
   MSG_FIN_DATA_ANTES_ABERTURA,
   MSG_FIN_ESCOPO,
   MSG_FIN_FORMULA_CAIXA,
@@ -27,7 +30,8 @@ import {
 } from "./contasFinanceirasV2";
 import { tituloEstaCancelado, type ParcelaV2Oficial, type TituloV2DetalheOficial } from "./contasAPagarListagem";
 
-export const ROTULO_REGISTRAR_PAGAMENTO = "Registrar pagamento";
+export const ROTULO_REGISTRAR_PAGAMENTO = "Informar pagamento";
+export const ROTULO_CONFIRMAR_PAGAMENTO = "Confirmar pagamento";
 export const MSG_PAGAMENTO_REGISTRADO = "Pagamento registrado.";
 export const MSG_PAGAMENTO_CONTA = "Selecione a conta do caixa.";
 export const MSG_PAGAMENTO_DATA = "Informe uma data de pagamento válida.";
@@ -131,6 +135,16 @@ export function contasAtivasParaPagamento(
   return contasVisiveisParaUsuario(contas, userId).filter(conta => conta.ativa);
 }
 
+/** Só as contas ativas da fazenda do lançamento. Conta de outra fazenda fica de fora. */
+export function contasParaPagamentoDaFazenda(
+  contas: readonly ContaFinanceiraV2Oficial[],
+  userId: number | null | undefined,
+  fazendaId: number | null | undefined,
+): ContaFinanceiraV2Oficial[] {
+  return contasAtivasParaPagamento(contas, userId)
+    .filter(conta => contaDaMesmaFazenda(conta.fazendaId, fazendaId));
+}
+
 export function parcelaTemSaldoAberto(parcela: Pick<ParcelaV2Oficial, "quitada" | "saldoPrincipal">): boolean {
   if (parcela.quitada) return false;
   const saldo = toCentavos(parcela.saldoPrincipal);
@@ -168,13 +182,14 @@ export function rascunhoInicialPagamento(input: {
   parcela: Pick<ParcelaV2Oficial, "id" | "saldoPrincipal">;
   dataLiquidacao: string;
   contaId?: number | null;
+  formaPagamento?: string | null;
 }): RascunhoPagamentoParcela {
   return {
     parcelaId: input.parcela.id,
     valor: formatarValorDigitadoPagamento(input.parcela.saldoPrincipal),
     contaId: input.contaId != null ? String(input.contaId) : "",
     dataLiquidacao: input.dataLiquidacao,
-    formaPagamento: "",
+    formaPagamento: input.formaPagamento?.trim() ?? "",
     referencia: "",
     observacoes: "",
   };
@@ -247,7 +262,7 @@ export function pagamentoResultadoDesconhecido(input: {
 }
 
 export function validarPagamentoParcela(input: {
-  titulo: Pick<TituloV2DetalheOficial, "id" | "userId" | "tipo" | "estado" | "parcelas">;
+  titulo: Pick<TituloV2DetalheOficial, "id" | "userId" | "tipo" | "estado" | "parcelas" | "fazendaOrigemId">;
   parcela: Pick<ParcelaV2Oficial, "id" | "quitada" | "saldoPrincipal">;
   contas: readonly ContaFinanceiraV2Oficial[];
   userId: number | null | undefined;
@@ -286,6 +301,12 @@ export function validarPagamentoParcela(input: {
     if (!conta) erros.contaId = MSG_FIN_CONTA_NAO_ENCONTRADA;
     else if (typeof input.userId === "number" && conta.userId !== input.userId) erros.contaId = MSG_FIN_ESCOPO;
     else if (!conta.ativa) erros.contaId = MSG_FIN_CONTA_INATIVA;
+    else if (
+      fazendaIdNormalizado(conta.fazendaId) != null
+      && !contaDaMesmaFazenda(conta.fazendaId, input.titulo.fazendaOrigemId)
+    ) {
+      erros.contaId = MSG_FIN_CONTA_OUTRA_FAZENDA;
+    }
     else if (
       valor.ok
       && conta.saldoAtual != null

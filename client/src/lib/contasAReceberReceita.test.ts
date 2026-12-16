@@ -33,6 +33,7 @@ import {
   definirPorcentagemDaParte,
   categoriasParaReceita,
   centrosParaReceita,
+  contasParaReceita,
   nomeCategoriaReceita,
   caminhoNovaFazendaReceita,
   caminhoNovaPessoaReceita,
@@ -362,6 +363,12 @@ describe("contasAReceberReceita — cadastro manual", () => {
       { id: 9, nome: "Outra fazenda", fazendaId: 2, ativo: true },
       { id: 10, nome: "Parado", fazendaId: null, ativo: false },
     ], "3").map(item => item.id)).toEqual([7, 8]);
+    expect(contasParaReceita([
+      { id: 1, nome: "Empresa", ativa: true, fazendaId: null },
+      { id: 2, nome: "Caatinga", ativa: true, fazendaId: 3 },
+      { id: 3, nome: "Brejo", ativa: true, fazendaId: 2 },
+      { id: 4, nome: "Parada", ativa: false, fazendaId: 3 },
+    ], "3").map(item => item.id)).toEqual([1, 2]);
 
     const semDivisao = { ...rascunhoValido(), categoriaId: "2", centroCustoId: "8" };
     expect(apropriacaoDaReceita(semDivisao)).toEqual([
@@ -433,6 +440,23 @@ describe("contasAReceberReceita — cadastro manual", () => {
       { id: 8, nome: "Pasto Norte", fazendaId: 3, ativo: true },
       { id: 9, nome: "Outra fazenda", fazendaId: 2, ativo: true },
     ])).toMatchObject({ fazendaOrigemId: "2", centroCustoId: "" });
+    const contasDaTroca = [
+      { id: 2, nome: "Caatinga", ativa: true, fazendaId: 3 },
+      { id: 3, nome: "Brejo", ativa: true, fazendaId: 2 },
+      { id: 1, nome: "Empresa", ativa: true, fazendaId: null },
+    ];
+    expect(ajustarFazendaDaReceita(
+      { ...semDivisao, contaRecebimentoId: "2" },
+      "2",
+      [{ id: 8, nome: "Pasto Norte", fazendaId: 3, ativo: true }],
+      contasDaTroca,
+    )).toMatchObject({ fazendaOrigemId: "2", contaRecebimentoId: "" });
+    expect(ajustarFazendaDaReceita(
+      { ...semDivisao, contaRecebimentoId: "1" },
+      "2",
+      [{ id: 8, nome: "Pasto Norte", fazendaId: 3, ativo: true }],
+      contasDaTroca,
+    )).toMatchObject({ contaRecebimentoId: "1" });
   });
 
   it("a página de cadastro grava pelo V2 e o detalhe continua recebendo e estornando", () => {
@@ -463,9 +487,13 @@ describe("contasAReceberReceita — cadastro manual", () => {
     expect(cadastro).toContain('placeholder="Selecione"');
     expect(cadastro).not.toContain("Não informar");
     expect(cadastro).toContain('label="Conta de recebimento"');
+    expect(cadastro).toContain("contasParaReceita");
     expect(cadastro).toContain("Escolher arquivo");
+    expect(cadastro).toContain("lerArquivoEscolhido");
+    expect(cadastro).not.toContain('className="sr-only"');
     expect(cadastro).toContain("Adicionar arquivo");
     expect(cadastro).toContain('label="Tipo de anexo"');
+    expect(cadastro.split('side="top"').length - 1).toBe(2);
     expect(cadastro).toContain("TIPOS_ANEXO_RECEITA");
     expect(cadastro).toContain("Observações");
     expect(cadastro).toContain("Anexo");

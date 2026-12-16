@@ -36,6 +36,7 @@ import {
   rotuloOrigemTitulo,
   dataUltimoRecebimentoDaParcela,
   montarEventosHistoricoRecebimentos,
+  recebimentosVisiveisNaParcela,
   resumoOficialContasAReceber,
   rotuloCondicaoPagamento,
   rotuloSituacaoEventoRecebimento,
@@ -274,6 +275,9 @@ describe("contasAReceberDetalhe — histórico de recebimentos", () => {
     expect(linhas[1]).toMatchObject({ situacao: "Estorno de recebimento", efetivo: false });
     expect(linhas.some(l => l.efetivo)).toBe(false);
     expect(eventoRecebimentoEfetivo(original)).toBe(false);
+    const vigente = eventoRecebimento({ liquidacaoId: 13, estornadaPorLiquidacaoId: null });
+    expect(recebimentosVisiveisNaParcela([original, estorno, vigente]).map(item => item.liquidacaoId)).toEqual([13]);
+    expect(page).toContain("recebimentosVisiveisNaParcela");
     expect(resumoOficialContasAReceber(titulo({
       situacao: "em_aberto",
       parcelas: [parcela(1, 1, "2026-11-01", "300.00", 0, 300)],
@@ -288,7 +292,14 @@ describe("contasAReceberDetalhe — histórico de recebimentos", () => {
     expect(page).not.toContain("Pagamento estornado");
     expect(page).not.toContain("Nenhum pagamento registrado");
     expect(page).toContain("Recebimento");
+    expect(page).toContain("evento.situacao");
+    expect(page).toContain('"Situação"');
     expect(page).toContain("mostrarParcela");
+    const ordemParcela = page.indexOf('...(mostrarParcela ? ["Parcela"] : [])');
+    expect(page.indexOf('"Data"', ordemParcela)).toBeGreaterThan(ordemParcela);
+    expect(page.indexOf('"Conta"', ordemParcela)).toBeGreaterThan(page.indexOf('"Data"', ordemParcela));
+    expect(page.indexOf('"Valor"', ordemParcela)).toBeGreaterThan(page.indexOf('"Conta"', ordemParcela));
+    expect(page.indexOf('"Situação"', ordemParcela)).toBeGreaterThan(page.indexOf('"Valor"', ordemParcela));
     expect(page).not.toContain("Neste título");
   });
 

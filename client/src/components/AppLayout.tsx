@@ -65,11 +65,11 @@ export function AppShell({ children }: AppLayoutProps) {
 
   return (
     <LayoutShellContext.Provider value={true}>
-      <div className="flex min-h-dvh w-full flex-1 flex-col" style={{ backgroundColor: "#F5F5F5" }}>
+      <div className="flex h-dvh max-h-dvh w-full flex-col overflow-hidden" style={{ backgroundColor: "#F5F5F5" }}>
         <Topbar onMenuToggle={() => setMobileOpen(o => !o)} />
-        <div className="relative z-10 flex min-w-0 flex-1">
+        <div className="relative z-10 flex min-h-0 min-w-0 flex-1 overflow-hidden">
           <Sidebar mobileOpen={mobileOpen} onMobileClose={() => setMobileOpen(false)} />
-          <main className="min-w-0 w-full flex-1 p-4">
+          <main className="min-h-0 min-w-0 w-full flex-1 overflow-y-auto p-4">
             {children}
           </main>
         </div>

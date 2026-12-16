@@ -170,7 +170,7 @@ describe("contasAReceberListagem — dados oficiais do V2", () => {
     const linhas = linhasDaListagemAReceber([detalhe]);
     expect(linhas.map(l => l.saldoAberto)).toEqual([50, 150]);
     expect(linhas.map(l => l.principalLiquidado)).toEqual([100, 0]);
-    expect(linhas.map(l => rotuloSituacaoLinhaReceber(l))).toEqual(["Parcial", "Em aberto"]);
+    expect(linhas.map(l => rotuloSituacaoLinhaReceber(l, HOJE))).toEqual(["Parcial", "Em aberto"]);
     const vencidas = filtrarLinhasContasAReceber(linhas, todas({ situacao: FILTRO_VENCIDAS }), HOJE);
     expect(vencidas.map(l => l.parcelaId)).toEqual([21]);
   });
@@ -193,6 +193,7 @@ describe("contasAReceberListagem — dados oficiais do V2", () => {
     });
     const linhas = linhasDaListagemAReceber([detalhe]);
     expect(linhaVencida(linhas[0]!, HOJE)).toBe(true);
+    expect(rotuloSituacaoLinhaReceber(linhas[0]!, HOJE)).toBe("Vencida");
     expect(filtrarLinhasContasAReceber(linhas, todas({ situacao: FILTRO_VENCIDAS }), HOJE)).toHaveLength(1);
   });
 
@@ -290,7 +291,7 @@ describe("contasAReceberListagem — filtros, isolamento e navegação", () => {
     expect(opcoesSituacaoContasAReceber()).toEqual([
       { value: FILTRO_ATIVOS, label: "Ativas" },
       { value: "em_aberto", label: "Em aberto" },
-      { value: "parcial", label: "Parcialmente recebidas" },
+      { value: "parcial", label: "Parcial" },
       { value: FILTRO_VENCIDAS, label: "Vencidas" },
       { value: "liquidado", label: "Recebidas" },
       { value: FILTRO_CANCELADO, label: "Canceladas" },
@@ -409,6 +410,10 @@ describe("contasAReceberListagem — tela, rota e ausência do legado", () => {
     expect(linhaPodeInformarRecebimento(recebida)).toBe(false);
     expect(linhaPodeInformarRecebimento({ ...aberta, estado: "cancelado" })).toBe(false);
     expect(linhaPodeInformarRecebimento({ ...aberta, parcelaId: null })).toBe(false);
+    expect(page).toContain("podeReceber={linhaPodeInformarRecebimento(linha)}");
+    expect(page).toContain("podeExcluir={!parcelaTemRecebimento(linha)}");
+    expect(page).toContain("{podeReceber ? (");
+    expect(page).toContain("{podeExcluir ? (");
   });
 
   it("a segunda linha do resumo junta categoria e cliente", () => {
@@ -482,6 +487,8 @@ describe("contasAReceberListagem — tela, rota e ausência do legado", () => {
     expect(page).not.toContain("Sem vencimento definido");
     expect(page).not.toContain("Contas do caixa");
     expect(page).toContain("Todas as fazendas");
+    expect(page).toContain("opcoesSituacaoContasAReceber");
+    expect(page).toContain("definirSituacao");
     expect(page).toContain("textoResumoSecundarioReceber");
     expect(page).not.toContain("Sem fazenda");
     expect(page).toContain("Resumo do Lançamento");
@@ -489,7 +496,7 @@ describe("contasAReceberListagem — tela, rota e ausência do legado", () => {
     expect(page).not.toContain("Valor recebido");
     expect(page).not.toContain("Saldo a receber");
     expect(pagarPage).toContain("Contas a Pagar");
-    expect(pagarPage).toContain("abrirDetalhe");
+    expect(pagarPage).toContain("abrirLeitura");
   });
 
   it("procedures oficiais isolam pelo usuário autenticado", () => {

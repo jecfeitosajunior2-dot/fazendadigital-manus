@@ -3,7 +3,6 @@
  * Usa titulosGet e tituloHistoricoPagamentos. Não recalcula regra do V2.
  */
 
-import { toCentavos } from "@shared/financeiroMoeda";
 import { FINANCEIRO_ORIGEM_VENDA_ANIMAIS } from "@shared/financeiroNucleo";
 import { compraVendaVendaDetalhePath } from "./compraVendaCompradores";
 import {
@@ -23,7 +22,6 @@ import {
   referenciaOrigemVendaAnimais,
   rotuloOrigemTitulo,
   rotuloSituacaoParcela,
-  tituloEstaCancelado,
   type ParcelaV2Oficial,
   type TituloV2DetalheOficial,
 } from "./contasAPagarListagem";
@@ -133,14 +131,9 @@ export function rotuloSituacaoParcelaReceber(
   titulo: Pick<TituloV2DetalheOficial, "estado">,
   hojeISO: string,
 ): SituacaoParcelaReceberExibida {
-  if (tituloEstaCancelado(titulo)) return "Cancelado";
-  const texto = rotuloSituacaoParcela(parcela, titulo);
+  const texto = rotuloSituacaoParcela(parcela, titulo, hojeISO);
   if (texto === "Quitada") return "Recebida";
-  if (texto === "Parcial") return "Parcial";
-  if (!parcela.quitada && toCentavos(parcela.saldoPrincipal) > 0 && parcela.vencimento < hojeISO) {
-    return "Vencida";
-  }
-  return "Em aberto";
+  return texto;
 }
 
 export function detalheReceberVisivelParaUsuario(
@@ -150,6 +143,13 @@ export function detalheReceberVisivelParaUsuario(
   if (!tituloEhContaAReceber(titulo)) return { ok: false, motivo: "nao_receber" };
   if (typeof userId === "number" && titulo.userId !== userId) return { ok: false, motivo: "acesso" };
   return { ok: true };
+}
+
+/** Na parcela só entra o recebimento que ainda vale. Estorno fica fora dessa tela. */
+export function recebimentosVisiveisNaParcela<T extends Pick<EventoHistoricoPagamentoOficial, "tipo" | "estornadaPorLiquidacaoId">>(
+  eventos: readonly T[],
+): T[] {
+  return eventos.filter(evento => eventoRecebimentoEfetivo(evento));
 }
 
 export function eventoRecebimentoEfetivo(
