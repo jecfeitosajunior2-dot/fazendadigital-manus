@@ -7,6 +7,7 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { FD_PRIMARY, FormInput, FormSelect } from "@/components/FormFields";
 import { SelectItem } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { CorrigirSaldoInicialDialog } from "@/components/CorrigirSaldoInicialDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { formatDateBR, formatDateInputLocal } from "@/lib/date-utils";
@@ -104,6 +105,7 @@ export default function ContasFinanceirasV2Page() {
   const [pesquisa, setPesquisa] = useState("");
   const [filtroSituacao, setFiltroSituacao] = useState<FiltroSituacaoConta>("ativas");
   const [filtroFazenda, setFiltroFazenda] = useState("todas");
+  const [contaSaldoInicial, setContaSaldoInicial] = useState<ContaFinanceiraV2Oficial | null>(null);
   const [transferAberto, setTransferAberto] = useState(false);
   const [transferForm, setTransferForm] = useState({
     contaOrigemId: "",
@@ -171,6 +173,13 @@ export default function ContasFinanceirasV2Page() {
 
   const abrirCadastro = () => setLocation(FINANCEIRO_CONTAS_V2_NOVA_PATH);
   const abrirEdicao = (conta: Pick<ContaFinanceiraV2Oficial, "id">) => setLocation(caminhoEditarContaV2(conta.id));
+  const abrirCorrecaoSaldo = (conta: ContaFinanceiraV2Oficial) => {
+    if (conta.saldoAbertura == null || conta.saldoAtual == null) {
+      toast.error("Não foi possível abrir o saldo inicial desta conta.");
+      return;
+    }
+    setContaSaldoInicial(conta);
+  };
 
   const pedirInativacao = async (conta: Pick<ContaFinanceiraV2Oficial, "id" | "nome" | "ativa">) => {
     if (!conta.ativa) return;
@@ -341,6 +350,7 @@ export default function ContasFinanceirasV2Page() {
                     actions={[
                       { icon: "receipt_long", label: "Extrato", onClick: () => abrirExtrato(conta.id) },
                       { icon: "edit", label: "Editar", onClick: () => abrirEdicao(conta) },
+                      { icon: "account_balance", label: "Corrigir saldo inicial", onClick: () => abrirCorrecaoSaldo(conta) },
                       ...(conta.ativa
                         ? [{ icon: "block", label: "Inativar", variant: "danger" as const, onClick: () => void pedirInativacao(conta) }]
                         : [{ icon: "restart_alt", label: "Reativar", onClick: () => void pedirReativacao(conta) }]),
@@ -421,6 +431,7 @@ export default function ContasFinanceirasV2Page() {
                               nome={conta.nome}
                               onExtrato={() => abrirExtrato(conta.id)}
                               onEditar={() => abrirEdicao(conta)}
+                              onCorrigirSaldo={() => abrirCorrecaoSaldo(conta)}
                               onSituacao={() => void (conta.ativa ? pedirInativacao(conta) : pedirReativacao(conta))}
                               rotuloSituacao={conta.ativa ? "Inativar" : "Reativar"}
                               perigo={conta.ativa}
@@ -513,6 +524,11 @@ export default function ContasFinanceirasV2Page() {
           )}
         </DialogContent>
       </Dialog>
+      <CorrigirSaldoInicialDialog
+        conta={contaSaldoInicial}
+        aberto={contaSaldoInicial != null}
+        onFechar={() => setContaSaldoInicial(null)}
+      />
     </AppLayout>
   );
 }
@@ -521,6 +537,7 @@ function AcoesConta({
   nome,
   onExtrato,
   onEditar,
+  onCorrigirSaldo,
   onSituacao,
   rotuloSituacao,
   perigo,
@@ -528,6 +545,7 @@ function AcoesConta({
   nome: string;
   onExtrato: () => void;
   onEditar: () => void;
+  onCorrigirSaldo: () => void;
   onSituacao: () => void;
   rotuloSituacao: string;
   perigo: boolean;
@@ -552,6 +570,7 @@ function AcoesConta({
       <DropdownMenuContent align="end" side="bottom" collisionPadding={8} className="min-w-[160px] z-[100]">
         <DropdownMenuItem className={item} onClick={evento => parar(evento, onExtrato)}>Extrato</DropdownMenuItem>
         <DropdownMenuItem className={item} onClick={evento => parar(evento, onEditar)}>Editar</DropdownMenuItem>
+        <DropdownMenuItem className={item} onClick={evento => parar(evento, onCorrigirSaldo)}>Corrigir saldo inicial</DropdownMenuItem>
         <DropdownMenuItem
           className={perigo ? "text-[12px] cursor-pointer text-[#DC2626] focus:text-white data-[highlighted]:text-white" : item}
           onClick={evento => parar(evento, onSituacao)}

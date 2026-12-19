@@ -13,6 +13,7 @@ import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { MSG_FIN_FAZENDA_OBRIGATORIA } from "@shared/financeiroNucleo";
 import { FORMAS_RECEITA, MAX_ANEXOS_RECEITA, TIPOS_ANEXO_RECEITA, mimeAnexoReceita } from "@shared/receitaComplemento";
 import { contasAPagarVoltarPath } from "@/lib/contasAPagarListagem";
+import { pedidoLancamentoDoExtrato } from "@/lib/caixaBancosV2";
 import {
   MSG_DESPESA_CADASTRADA,
   MSG_DESPESA_OCUPADA,
@@ -21,7 +22,7 @@ import {
   caminhoNovoFornecedorDespesa,
   caminhoRateioDespesa,
   categoriasParaDespesa,
-  fornecedoresAtivosDespesa,
+  contrapartesDespesa,
   guardarRascunhoDespesa,
   lerRascunhoDespesaBruto,
   limparRascunhoDespesa,
@@ -76,6 +77,12 @@ const FONTE_LISTA = "Inter, sans-serif";
 function fazendaDaQuery(search: string): string {
   const bruto = search.startsWith("?") ? search.slice(1) : search;
   return new URLSearchParams(bruto).get("fazendaId")?.trim() ?? "";
+}
+
+function fornecedorDaQuery(search: string): string {
+  const bruto = search.startsWith("?") ? search.slice(1) : search;
+  const params = new URLSearchParams(bruto);
+  return params.get("fornecedorId")?.trim() || params.get("pessoaId")?.trim() || "";
 }
 
 type LinhaAnexo = {
@@ -145,6 +152,7 @@ function rascunhoInicial(hojeISO: string): RascunhoReceitaManual {
 export default function ContasAPagarNovaPage() {
   const [, setLocation] = useLocation();
   const search = useSearch();
+  const pedidoExtrato = pedidoLancamentoDoExtrato(search);
   const utils = trpc.useUtils();
   const hojeISO = formatDateInputLocal();
   const [despesa, setDespesa] = useState<RascunhoReceitaManual>(() => rascunhoInicial(hojeISO));
@@ -168,37 +176,62 @@ export default function ContasAPagarNovaPage() {
     );
     return extras.length ? [...extras, ...base] : base;
   }, [fazendas, fazendasVistas]);
-  const retornoFazenda = useRef("");
+  const utilsRef = useRef(utils);
+  utilsRef.current = utils;
+  const retornoAplicado = useRef("");
+  const pedidoRetorno = useRef("");
   useEffect(() => {
+    const pessoaId = fornecedorDaQuery(search);
     const fazendaId = fazendaDaQuery(search);
-    if (!/^\d+$/.test(fazendaId) || retornoFazenda.current === fazendaId) return;
+    const chave = `${pessoaId}|${fazendaId}`;
+    if (!pessoaId && !fazendaId) {
+      retornoAplicado.current = chave;
+      return;
+    }
+    if (retornoAplicado.current === chave || pedidoRetorno.current === chave) return;
+    pedidoRetorno.current = chave;
     let vivo = true;
     void (async () => {
-      try {
-        const lista = await utils.fazendas.list.fetch(undefined, { staleTime: 0 });
-        if (!vivo || retornoFazenda.current === fazendaId) return;
-        const decisao = retornoReceitaAplicavel({
-          pessoaId: "",
-          fazendaId,
-          pessoas: [],
-          fazendas: fazendasParaLancamento(lista),
-          pessoasProntas: true,
-          fazendasProntas: true,
-        });
-        if (decisao.esperar || !decisao.fazendaId) return;
-        retornoFazenda.current = fazendaId;
-        setFazendasVistas(lista);
-        setDespesa(atual => completarReceitaComRetorno(atual, { fazendaId: decisao.fazendaId }));
-      } catch {
-        // A lista pode falhar uma vez. O usuário escolhe a fazenda na busca.
+      let fazendaPronta = "";
+      for (let tentativa = 0; tentativa < 3 && vivo; tentativa += 1) {
+        try {
+          const pessoasLista = pessoaId ? await utilsRef.current.pessoas.list.fetch(undefined, { staleTime: 0 }) : [];
+          const fazendasLista = fazendaId ? await utilsRef.current.fazendas.list.fetch(undefined, { staleTime: 0 }) : [];
+          if (!vivo || retornoAplicado.current === chave) return;
+          const decisao = retornoReceitaAplicavel({
+            pessoaId,
+            fazendaId,
+            pessoas: contrapartesDespesa(pessoasLista),
+            fazendas: fazendasParaLancamento(fazendasLista),
+            pessoasProntas: true,
+            fazendasProntas: true,
+          });
+          const pessoaOk = !pessoaId || Boolean(decisao.pessoaId);
+          const fazendaOk = !fazendaId || Boolean(decisao.fazendaId);
+          if (decisao.fazendaId) fazendaPronta = decisao.fazendaId;
+          if (!decisao.esperar && pessoaOk && fazendaOk) {
+            retornoAplicado.current = chave;
+            if (fazendaId) setFazendasVistas(fazendasLista);
+            setDespesa(atual => completarReceitaComRetorno(atual, decisao));
+            return;
+          }
+        } catch {
+          // A lista pode falhar uma vez. A próxima tentativa busca de novo.
+        }
+        await new Promise(resolver => setTimeout(resolver, 400));
       }
+      if (vivo && fazendaPronta && retornoAplicado.current !== chave) {
+        setDespesa(atual => completarReceitaComRetorno(atual, { fazendaId: fazendaPronta }));
+      }
+      if (vivo) retornoAplicado.current = chave;
     })();
     return () => {
       vivo = false;
+      if (retornoAplicado.current !== chave) pedidoRetorno.current = "";
     };
-  }, [search, utils]);
-  const pessoasQuery = trpc.pessoas.list.useQuery({ tipo: "fornecedor" });
-  const fornecedores = fornecedoresAtivosDespesa(pessoasQuery.data ?? []);
+  }, [search]);
+  const pessoasQuery = trpc.pessoas.list.useQuery();
+  const fornecedores = contrapartesDespesa(pessoasQuery.data ?? []);
   const categoriasQuery = trpc.financeiroV2.categoriasList.useQuery();
   const contasQuery = trpc.financeiroV2.contasList.useQuery();
   const centrosQuery = trpc.financeiroV2.centrosList.useQuery();
@@ -210,18 +243,42 @@ export default function ContasAPagarNovaPage() {
     () => centrosParaReceita(centrosQuery.data ?? [], despesa.fazendaOrigemId),
     [centrosQuery.data, despesa.fazendaOrigemId],
   );
-  const contas = useMemo(
-    () => contasParaReceita(contasQuery.data ?? [], despesa.fazendaOrigemId),
-    [contasQuery.data, despesa.fazendaOrigemId],
-  );
+  const contas = useMemo(() => {
+    const lista = contasParaReceita(contasQuery.data ?? [], despesa.fazendaOrigemId);
+    if (!pedidoExtrato || lista.some(conta => conta.id === pedidoExtrato.contaId)) return lista;
+    const daConta = (contasQuery.data ?? []).find(conta => conta.id === pedidoExtrato.contaId);
+    return daConta ? [daConta, ...lista] : lista;
+  }, [contasQuery.data, despesa.fazendaOrigemId, pedidoExtrato?.contaId]);
+  const fazendaDaContaExtrato = pedidoExtrato
+    ? ((contasQuery.data ?? []).find(conta => conta.id === pedidoExtrato.contaId)?.fazendaId ?? null)
+    : null;
   const guardarAnexo = trpc.financeiroV2.receitaAnexoGuardar.useMutation();
   const criarDespesa = trpc.financeiroV2.titulosCreateManual.useMutation();
+  const criarEPagarExtrato = trpc.financeiroV2.tituloCreateELiquidarExtrato.useMutation();
   const apropriarDespesa = trpc.financeiroV2.titulosApropriar.useMutation();
 
   const voltar = () => {
     limparRascunhoDespesa();
-    setLocation(contasAPagarVoltarPath(search, hojeISO));
+    setLocation(pedidoExtrato?.retorno ?? contasAPagarVoltarPath(search, hojeISO));
   };
+
+  useEffect(() => {
+    if (!pedidoExtrato) return;
+    setDespesa(atual => aplicarParcelamentoReceita({
+      ...atual,
+      descricao: pedidoExtrato.descricao,
+      valorOriginal: pedidoExtrato.valorCampo,
+      dataCompetencia: pedidoExtrato.data,
+      contaRecebimentoId: String(pedidoExtrato.contaId),
+    }, "avista"));
+  }, [pedidoExtrato?.contaId, pedidoExtrato?.data, pedidoExtrato?.valorCampo, pedidoExtrato?.descricao]);
+
+  useEffect(() => {
+    if (!pedidoExtrato || !fazendaDaContaExtrato) return;
+    setDespesa(atual => atual.fazendaOrigemId
+      ? atual
+      : { ...atual, fazendaOrigemId: String(fazendaDaContaExtrato), contaRecebimentoId: String(pedidoExtrato.contaId) });
+  }, [pedidoExtrato?.contaId, fazendaDaContaExtrato]);
 
   const publicarLinhasAnexo = (linhas: LinhaAnexo[]) => {
     linhasAnexoRef.current = linhas;
@@ -346,7 +403,7 @@ export default function ContasAPagarNovaPage() {
     );
   };
 
-  const salvando = criarDespesa.isPending || apropriarDespesa.isPending;
+  const salvando = criarDespesa.isPending || criarEPagarExtrato.isPending || apropriarDespesa.isPending;
   const avisoRateio = errosDespesa.geral === MSG_RECEITA_RATEIO
     || errosDespesa.geral === MSG_RECEITA_CATEGORIA
     || errosDespesa.geral === MSG_RECEITA_CATEGORIA_UNICA
@@ -378,14 +435,27 @@ export default function ContasAPagarNovaPage() {
     try {
       const anexosDasParcelas = pedidosAnexoParcela(despesa);
       const anexosPedidos = despesa.anexos.length + anexosDasParcelas.reduce((soma, item) => soma + item.anexos.length, 0);
-      const resultado = await criarDespesa.mutateAsync({
+      const parcelasBanco = validado.payload.parcelas ?? [];
+      if (pedidoExtrato && (parcelasBanco.length !== 1 || !despesa.contaRecebimentoId)) {
+        setErrosDespesa({ geral: "O lançamento do banco fica em uma parcela, nesta conta.", linhas: {} });
+        return;
+      }
+      const dadosCadastro = {
         ...validado.payload,
         formaPagamento: despesa.formaPagamento || null,
-        contaRecebimentoId: despesa.contaRecebimentoId ? Number(despesa.contaRecebimentoId) : null,
+        contaRecebimentoId: pedidoExtrato ? pedidoExtrato.contaId : (despesa.contaRecebimentoId ? Number(despesa.contaRecebimentoId) : null),
         anexos: despesa.anexos,
         anexosParcelas: anexosDasParcelas,
         idempotencyKey: chaveDespesaRef.current,
-      });
+      };
+      const resultado = pedidoExtrato
+        ? await criarEPagarExtrato.mutateAsync({
+          ...dadosCadastro,
+          contaRecebimentoId: pedidoExtrato.contaId,
+          dataLiquidacao: pedidoExtrato.data,
+          parcelas: parcelasBanco,
+        })
+        : await criarDespesa.mutateAsync(dadosCadastro);
       const itens = apropriacaoDaReceita(despesa);
       let rateioFalhou = false;
       if (resultado.id && itens.length > 0) {
@@ -400,12 +470,13 @@ export default function ContasAPagarNovaPage() {
         || (anexosPedidos > 0 && resultado.anexosSalvos !== anexosPedidos);
       if (rateioFalhou) toast.error("A despesa foi salva, mas o rateio não entrou.");
       else if (complementoFalhou) toast.error("A despesa foi salva, mas forma, conta ou anexo não entrou.");
-      else toast.success(MSG_DESPESA_CADASTRADA);
+      else toast.success(pedidoExtrato ? "Despesa cadastrada e paga nesta conta." : MSG_DESPESA_CADASTRADA);
       chaveDespesaRef.current = novaChaveIdempotenciaTituloManual();
       limparRascunhoDespesa();
       await utils.financeiroV2.titulosList.invalidate();
-      setLocation(contasAPagarVoltarPath(search, hojeISO));
+      setLocation(pedidoExtrato?.retorno ?? contasAPagarVoltarPath(search, hojeISO));
     } catch (erro) {
+      if (pedidoExtrato) chaveDespesaRef.current = novaChaveIdempotenciaTituloManual();
       const falha = erro as { data?: { code?: string }; message?: string };
       toast.error(mensagemErroDespesaManual(falha.data?.code, falha.message));
     }
@@ -449,7 +520,7 @@ export default function ContasAPagarNovaPage() {
                 invalid={Boolean(errosDespesa.pessoaId)}
                 placeholder="Digite o nome"
                 opcoes={fornecedores.map(pessoa => ({ id: String(pessoa.id), nome: pessoa.nome }))}
-                cadastrarRotulo="Cadastrar fornecedor"
+                cadastrarRotulo="Cadastrar parceiro"
                 onChange={pessoaId => setDespesa(atual => ({ ...atual, pessoaId }))}
                 onCadastrar={() => {
                   guardarRascunhoDespesa(despesa);
@@ -514,6 +585,7 @@ export default function ContasAPagarNovaPage() {
             <Campo label="Valor total" erro={errosDespesa.valorOriginal}>
               <CampoValor
                 required
+                readOnly={Boolean(pedidoExtrato)}
                 value={despesa.valorOriginal}
                 invalid={Boolean(errosDespesa.valorOriginal)}
                 onChange={valorOriginal => {
@@ -694,8 +766,10 @@ export default function ContasAPagarNovaPage() {
               <FormSelect
                 variant="light"
                 modal={false}
+                disabled={Boolean(pedidoExtrato)}
                 value={opcaoParcelamentoReceita(despesa)}
                 onChange={opcao => {
+                  if (pedidoExtrato) return;
                   if (opcao === OPCAO_PARCELAMENTO_MAIS) setTextoMais(String(PARCELA_RECEITA_LIVRE));
                   setPercentualEditado({});
                   setDespesa(atual => aplicarParcelamentoReceita(atual, opcao));
@@ -739,7 +813,10 @@ export default function ContasAPagarNovaPage() {
                 value={despesa.contaRecebimentoId}
                 placeholder="Digite a conta"
                 opcoes={contas.map(conta => ({ id: String(conta.id), nome: conta.nome }))}
-                onChange={contaRecebimentoId => setDespesa(atual => ({ ...atual, contaRecebimentoId }))}
+                onChange={contaRecebimentoId => {
+                  if (pedidoExtrato) return;
+                  setDespesa(atual => ({ ...atual, contaRecebimentoId }));
+                }}
               />
             </Campo>
           </div>

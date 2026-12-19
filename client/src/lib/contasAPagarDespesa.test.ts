@@ -16,6 +16,7 @@ import {
   caminhoNovaDespesa,
   caminhoNovaFazendaDespesa,
   caminhoNovoFornecedorDespesa,
+  contrapartesDespesa,
   fornecedoresAtivosDespesa,
   rascunhoDespesaVazio,
   validarDespesaManual,
@@ -154,6 +155,22 @@ describe("contasAPagarDespesa — cadastro manual", () => {
 
   it("fornecedores ativos e atalho de Pessoas", () => {
     expect(fornecedoresAtivosDespesa(fornecedores).map(p => p.id)).toEqual([7]);
+    expect(contrapartesDespesa([
+      { id: 7, nome: "Agro Norte", ativo: true, tipo: "fornecedor" },
+      { id: 9, nome: "Lucio", ativo: true, tipo: "funcionario" },
+      { id: 5, nome: "Cliente", ativo: true, tipo: "cliente" },
+      { id: 8, nome: "Inativo", ativo: false, tipo: "funcionario" },
+    ]).map(p => p.id)).toEqual([7, 9, 5]);
+    expect(validarDespesaManual({
+      rascunho: { ...rascunhoValido(), pessoaId: "9" },
+      fornecedores: [{ id: 9, nome: "Lucio", ativo: true, tipo: "funcionario" }],
+      fazendas,
+    }).ok).toBe(true);
+    expect(validarDespesaManual({
+      rascunho: { ...rascunhoValido(), pessoaId: "5" },
+      fornecedores: contrapartesDespesa([{ id: 5, nome: "Cliente", ativo: true, tipo: "cliente" }]),
+      fazendas,
+    }).ok).toBe(true);
     expect(caminhoNovoFornecedorDespesa()).toContain(FINANCEIRO_PESSOAS_PATH);
     expect(caminhoNovoFornecedorDespesa()).toContain(encodeURIComponent(FINANCEIRO_CONTAS_A_PAGAR_NOVA_PATH));
     expect(caminhoNovaDespesa("?mes=2026-12&q=racao")).toBe("/financeiro/contas-a-pagar/nova?mes=2026-12&q=racao");
@@ -171,7 +188,12 @@ describe("contasAPagarDespesa — cadastro manual", () => {
     expect(cadastro).toContain("CampoValor");
     expect(cadastro).toContain("Digite o nome");
     expect(cadastro).toContain("Digite a fazenda");
+    expect(cadastro).toContain("Cadastrar parceiro");
+    expect(cadastro).not.toContain("Cadastrar fornecedor");
     expect(cadastro).toContain("Cadastrar fazenda");
+    expect(cadastro).toContain("contrapartesDespesa");
+    expect(cadastro).toContain("fornecedorDaQuery");
+    expect(cadastro).not.toContain('tipo: "fornecedor"');
     expect(cadastro).toContain("À vista");
     expect(cadastro).toContain("Habilitar rateio");
     expect(cadastro).toContain("Forma de pagamento");

@@ -18,7 +18,8 @@ import {
   lerComplementoReceita,
   substituirComplementoReceita,
 } from "./receitaComplementoDb";
-import { ExtratoBancoErro, conciliarExtratoBanco, desfazerConciliacaoExtratoBanco, importarExtratoBanco, listarExtratoBanco, previaExtratoBanco, vinculosExtratoBanco } from "./extratoBancoDb";
+import { diaSeguinteExtrato, lerSaldoInicialExtrato } from "../shared/extratoBanco";
+import { ExtratoBancoErro, conciliarExtratoBanco, desfazerConciliacaoExtratoBanco, importarExtratoBanco, listarExtratoBanco, previaExtratoBanco, soltarConciliacaoDaLiquidacao, soltarConciliacaoDaTransferencia, vinculosExtratoBanco } from "./extratoBancoDb";
 import {
   erroFinanceiro,
   MSG_EXTRATO_SO_PRINCIPAL,
@@ -165,6 +166,21 @@ export const financeiroV2Router = router({
       ));
     }),
 
+  contasCorrigirSaldoInicial: protectedProcedure
+    .input(z.object({
+      id: z.number().int().positive(),
+      saldoAbertura: z.number().finite(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const acesso = await donoDaOperacao(ctx, PERMISSAO_EDITAR_FINANCEIRO, true);
+      return gravarFinanceiro(() => financeiroNucleoService.corrigirSaldoInicial(
+        acesso.titularUserId,
+        input.id,
+        input.saldoAbertura,
+        sessaoFinanceiro(ctx, PERMISSAO_EDITAR_FINANCEIRO, true),
+      ));
+    }),
+
   contasReativar: protectedProcedure
     .input(z.object({ id: z.number().int().positive() }))
     .mutation(async ({ ctx, input }) => {
@@ -254,6 +270,113 @@ export const financeiroV2Router = router({
           criado.id,
           formaPagamento,
           pedidoConta,
+          anexos,
+          anexosParcelas,
+        );
+        return { ...criado, ...complemento };
+      } catch {
+        return { ...criado, formaSalva: false, contaSalva: false, anexosSalvos: 0 };
+      }
+    }),
+
+  tituloCreateELiquidarExtrato: protectedProcedure
+    .input(z.object({
+      tipo: z.enum(FINANCEIRO_TITULO_TIPOS),
+      pessoaId: z.number().int().positive(),
+      descricao: z.string().min(1).max(255),
+      dataCompetencia: z.string().min(8),
+      valorOriginal: z.number().positive(),
+      documentoReferencia: z.string().max(80).optional().nullable(),
+      observacoes: z.string().optional().nullable(),
+      fazendaOrigemId: z.number().int().positive().optional().nullable(),
+      parcelas: z.array(parcelaInput).length(1),
+      idempotencyKey: z.string().min(1).max(72),
+      formaPagamento: z.string().max(40).optional().nullable(),
+      contaRecebimentoId: z.number().int().positive(),
+      dataLiquidacao: z.string().min(8),
+      anexos: z.array(z.object({
+        nome: z.string().max(180),
+        storagePath: z.string().max(255),
+        tipo: z.string().max(40).optional(),
+      })).max(5).optional(),
+      anexosParcelas: z.array(z.object({
+        numero: z.number().int().positive(),
+        anexos: z.array(z.object({
+          nome: z.string().max(180),
+          storagePath: z.string().max(255),
+          tipo: z.string().max(40).optional(),
+        })).max(5),
+      })).max(60).optional(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      if (input.tipo === "receber" && !input.fazendaOrigemId) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: MSG_FIN_FAZENDA_OBRIGATORIA });
+      }
+      if (Math.round((input.parcelas[0]?.valorOriginal ?? 0) * 100) !== Math.round(input.valorOriginal * 100)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "O valor do banco fica em uma parcela só." });
+      }
+      const origem = origemTituloManualIdempotente(input.tipo, input.idempotencyKey);
+      if (!origem.ok) throw new TRPCError({ code: "BAD_REQUEST", message: origem.message });
+      const acesso = await donoDaOperacao(ctx, PERMISSAO_CRIAR_FINANCEIRO);
+      await donoDaOperacao(ctx, PERMISSAO_CONFIRMAR_FINANCEIRO);
+      const { idempotencyKey, formaPagamento, contaRecebimentoId, dataLiquidacao, anexos, anexosParcelas, ...dados } = input;
+      const criado = await gravarFinanceiro(() => financeiroNucleoService.criarTitulo(acesso.titularUserId, {
+        ...dados,
+        origemTipo: origem.origemTipo,
+        origemId: origem.origemId,
+        origemItemChave: origem.origemItemChave,
+      }, sessaoFinanceiro(ctx, PERMISSAO_CRIAR_FINANCEIRO)));
+      try {
+        const detalhe = await gravarFinanceiro(() => financeiroNucleoService.detalheTitulo(
+          acesso.titularUserId,
+          criado.id,
+          acesso,
+        ));
+        const parcela = detalhe.parcelas[0];
+        if (!parcela || detalhe.parcelas.length !== 1) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "O valor do banco fica em uma parcela só." });
+        }
+        const liquidacao = {
+          contaId: contaRecebimentoId,
+          dataLiquidacao,
+          valorMovimentado: input.valorOriginal,
+          idempotencyKey: `ext-${idempotencyKey}`.slice(0, 80),
+          formaPagamento: formaPagamento ?? null,
+          alocacoes: [{ parcelaId: parcela.id, principalLiquidado: input.valorOriginal }],
+        };
+        if (input.tipo === "pagar") {
+          await gravarFinanceiro(() => financeiroNucleoService.criarPagamento(
+            acesso.titularUserId,
+            liquidacao,
+            sessaoFinanceiro(ctx, PERMISSAO_CONFIRMAR_FINANCEIRO),
+          ));
+        } else {
+          await gravarFinanceiro(() => financeiroNucleoService.criarRecebimento(
+            acesso.titularUserId,
+            liquidacao,
+            sessaoFinanceiro(ctx, PERMISSAO_CONFIRMAR_FINANCEIRO),
+          ));
+        }
+      } catch (erro) {
+        if (!criado.idempotente) {
+          try {
+            await gravarFinanceiro(() => financeiroNucleoService.cancelarTitulo(
+              acesso.titularUserId,
+              criado.id,
+              "O pagamento do extrato não entrou.",
+            ));
+          } catch {
+            // O título fica para o estorno manual se o cancelamento também falhar.
+          }
+        }
+        throw erro;
+      }
+      try {
+        const complemento = await lembrarComplementoReceita(
+          acesso.titularUserId,
+          criado.id,
+          formaPagamento,
+          contaRecebimentoId,
           anexos,
           anexosParcelas,
         );
@@ -515,11 +638,13 @@ export const financeiroV2Router = router({
     }))
     .mutation(async ({ ctx, input }) => {
       const acesso = await donoDaOperacao(ctx, PERMISSAO_ESTORNAR_FINANCEIRO);
-      return gravarFinanceiro(() => financeiroNucleoService.estornarLiquidacao(
+      const resultado = await gravarFinanceiro(() => financeiroNucleoService.estornarLiquidacao(
         acesso.titularUserId,
         input,
         sessaoFinanceiro(ctx, PERMISSAO_ESTORNAR_FINANCEIRO),
       ));
+      await gravarFinanceiro(() => soltarConciliacaoDaLiquidacao(acesso.titularUserId, input.liquidacaoId));
+      return resultado;
     }),
 
   transferenciaCreate: protectedProcedure
@@ -542,6 +667,24 @@ export const financeiroV2Router = router({
       ));
     }),
 
+  lancamentoAvulsoCreate: protectedProcedure
+    .input(z.object({
+      contaId: z.number().int().positive(),
+      dataMovimento: z.string().min(8),
+      direcao: z.enum(["entrada", "saida"]),
+      valor: z.number().positive(),
+      descricao: z.string().min(1).max(255),
+      contrapartePessoaId: z.number().int().positive().optional().nullable(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const acesso = await donoDaOperacao(ctx, PERMISSAO_CRIAR_FINANCEIRO, true);
+      return gravarFinanceiro(() => financeiroNucleoService.criarLancamentoAvulso(
+        acesso.titularUserId,
+        input,
+        sessaoFinanceiro(ctx, PERMISSAO_CRIAR_FINANCEIRO, true),
+      ));
+    }),
+
   transferenciaEstornar: protectedProcedure
     .input(z.object({
       transferenciaId: z.number().int().positive(),
@@ -550,11 +693,13 @@ export const financeiroV2Router = router({
     }))
     .mutation(async ({ ctx, input }) => {
       const acesso = await donoDaOperacao(ctx, PERMISSAO_ESTORNAR_FINANCEIRO, true);
-      return gravarFinanceiro(() => financeiroNucleoService.estornarTransferencia(
+      const resultado = await gravarFinanceiro(() => financeiroNucleoService.estornarTransferencia(
         acesso.titularUserId,
         input,
         sessaoFinanceiro(ctx, PERMISSAO_ESTORNAR_FINANCEIRO, true),
       ));
+      await gravarFinanceiro(() => soltarConciliacaoDaTransferencia(acesso.titularUserId, input.transferenciaId));
+      return resultado;
     }),
 
   movimentosExtrato: protectedProcedure
@@ -625,18 +770,35 @@ export const financeiroV2Router = router({
       contaId: z.number().int().positive(),
       nomeArquivo: z.string().min(1).max(180),
       texto: z.string().min(1).max(1_000_000),
+      saldoFinal: z.string().max(40).optional(),
+      dataSaldoFinal: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const acesso = await donoDaOperacao(ctx, PERMISSAO_CRIAR_FINANCEIRO, true);
       const conta = await gravarFinanceiro(() => financeiroNucleoService.obterConta(acesso.titularUserId, input.contaId));
+      const saldoInformado = input.saldoFinal?.trim() ?? "";
+      const saldoNumero = saldoInformado ? lerSaldoInicialExtrato(saldoInformado) : null;
+      if (saldoInformado && (saldoNumero == null || !input.dataSaldoFinal || !diaSeguinteExtrato(input.dataSaldoFinal))) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Informe o saldo do banco no fim do extrato." });
+      }
       try {
-        return await importarExtratoBanco(
+        const resultado = await importarExtratoBanco(
           acesso.titularUserId,
           conta.id,
           conta.numeroConta,
           input.texto,
           input.nomeArquivo,
         );
+        if (saldoNumero != null && input.dataSaldoFinal) {
+          await gravarFinanceiro(() => financeiroNucleoService.definirSaldoInicialPeloExtrato(
+            acesso.titularUserId,
+            conta.id,
+            saldoNumero,
+            input.dataSaldoFinal!,
+            sessaoFinanceiro(ctx, PERMISSAO_CRIAR_FINANCEIRO, true),
+          ));
+        }
+        return resultado;
       } catch (error) {
         if (error instanceof ExtratoBancoErro) throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
         throw error;

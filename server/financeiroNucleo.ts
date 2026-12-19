@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { diaSeguinteExtrato } from "../shared/extratoBanco";
 import { centavosEmPartesIguais, centavosNaProporcao, fromCentavos } from "../shared/financeiroMoeda";
 import { and, count, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import {
@@ -1009,7 +1010,10 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
     // já confirmados pela transação que acabou de soltar o FOR UPDATE da conta.
     // A leitura com bloqueio vê a versão commitada mais recente.
     const movimentos = await tx.listMovimentosConta(userId, conta.id, true);
-    return calcularSaldoConta({ saldoAbertura: conta.saldoAbertura, movimentos });
+    const vigentes = conta.dataSaldoAbertura
+      ? movimentos.filter(movimento => movimento.dataMovimento >= conta.dataSaldoAbertura)
+      : movimentos;
+    return calcularSaldoConta({ saldoAbertura: conta.saldoAbertura, movimentos: vigentes });
   }
 
   async function assertSaldoSuficienteParaSaida(
@@ -1156,6 +1160,58 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
         }
         await tx.updateContaCadastro(userId, id, patch);
         return { success: true, id };
+      });
+    },
+
+    async corrigirSaldoInicial(userId: number, id: number, saldoAbertura: number, sessao?: SessaoFinanceiro) {
+      if (!Number.isFinite(saldoAbertura)) toTrpc("Informe o saldo inicial.");
+      return store.transaction(async tx => {
+        await abrirSessaoFinanceiro(tx, userId, sessao);
+        const conta = await tx.findConta(userId, id);
+        if (!conta) toTrpc(MSG_FIN_CONTA_NAO_ENCONTRADA, "NOT_FOUND");
+        assertUser(conta.userId, userId);
+        if (toCentavos(conta.saldoAbertura) === toCentavos(saldoAbertura)) {
+          toTrpc("Informe um saldo inicial diferente do atual.");
+        }
+        await tx.updateContaCadastro(userId, id, {
+          nome: conta.nome,
+          tipo: conta.tipo,
+          banco: conta.banco,
+          agencia: conta.agencia,
+          numeroConta: conta.numeroConta,
+          fazendaId: conta.fazendaId,
+          saldoAbertura: persistirValor(saldoAbertura),
+        });
+        const atualizada = await tx.findConta(userId, id);
+        if (!atualizada) toTrpc(MSG_FIN_CONTA_NAO_ENCONTRADA, "NOT_FOUND");
+        return {
+          success: true as const,
+          saldoAbertura: persistirValor(saldoAbertura),
+          dataSaldoAbertura: atualizada.dataSaldoAbertura,
+          saldoAtual: await saldoContaTx(tx, userId, atualizada),
+        };
+      });
+    },
+
+    async definirSaldoInicialPeloExtrato(userId: number, id: number, saldoFinal: number, dataSaldoFinal: string, sessao?: SessaoFinanceiro) {
+      const seguinte = diaSeguinteExtrato(dataSaldoFinal);
+      if (!seguinte || !Number.isFinite(saldoFinal)) toTrpc("Informe o saldo do banco no fim do extrato.");
+      return store.transaction(async tx => {
+        await abrirSessaoFinanceiro(tx, userId, sessao);
+        const conta = await tx.findConta(userId, id);
+        if (!conta) toTrpc(MSG_FIN_CONTA_NAO_ENCONTRADA, "NOT_FOUND");
+        assertUser(conta.userId, userId);
+        await tx.updateContaCadastro(userId, id, {
+          nome: conta.nome,
+          tipo: conta.tipo,
+          banco: conta.banco,
+          agencia: conta.agencia,
+          numeroConta: conta.numeroConta,
+          fazendaId: conta.fazendaId,
+          saldoAbertura: persistirValor(saldoFinal),
+          dataSaldoAbertura: seguinte,
+        });
+        return { success: true, dataSaldoAbertura: seguinte };
       });
     },
 
@@ -2172,6 +2228,46 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
       });
     },
 
+    async criarLancamentoAvulso(userId: number, input: {
+      contaId: number;
+      dataMovimento: string;
+      direcao: "entrada" | "saida";
+      valor: number;
+      descricao: string;
+      contrapartePessoaId?: number | null;
+    }, sessao?: SessaoFinanceiro) {
+      assertValorPositivo(input.valor);
+      if (input.direcao !== "entrada" && input.direcao !== "saida") toTrpc("Informe se o valor entra ou sai.");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(input.dataMovimento)) toTrpc(MSG_FIN_DATA_ANTES_ABERTURA);
+      const descricao = input.descricao.trim();
+      if (!descricao) toTrpc("Informe a descrição.");
+      return transacaoFinanceiroComRetry(store, async tx => {
+        await abrirSessaoFinanceiro(tx, userId, sessao);
+        const contas = await tx.lockContas(userId, [input.contaId]);
+        const conta = contas.find(item => item.id === input.contaId) ?? null;
+        if (!conta) toTrpc(MSG_FIN_CONTA_NAO_ENCONTRADA, "NOT_FOUND");
+        assertUser(conta.userId, userId);
+        if (!conta.ativa) toTrpc(MSG_FIN_CONTA_INATIVA);
+        assertDataAposAbertura(input.dataMovimento, conta);
+        if (input.direcao === "saida") await assertSaldoSuficienteParaSaida(tx, userId, conta, input.valor);
+        const movimentoId = await tx.insertMovimento({
+          userId,
+          contaId: conta.id,
+          dataMovimento: input.dataMovimento,
+          direcao: input.direcao,
+          natureza: "ajuste",
+          valor: persistirValor(input.valor),
+          liquidacaoId: null,
+          transferenciaId: null,
+          contrapartePessoaId: input.contrapartePessoaId ?? null,
+          descricao: descricao.slice(0, 255),
+          referencia: null,
+          movimentoOriginalId: null,
+        });
+        return { movimentoId };
+      });
+    },
+
     async estornarTransferencia(userId: number, input: {
       transferenciaId: number;
       idempotencyKey: string;
@@ -2255,7 +2351,10 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
         const conta = await tx.findConta(userId, contaId);
         if (!conta) toTrpc(MSG_FIN_CONTA_NAO_ENCONTRADA, "NOT_FOUND");
         assertUser(conta.userId, userId);
-        const movimentos = await tx.listMovimentosFiltro(userId, contaId, de, ate);
+        const deEfetivo = conta.dataSaldoAbertura && (!de || de < conta.dataSaldoAbertura)
+          ? conta.dataSaldoAbertura
+          : de;
+        const movimentos = await tx.listMovimentosFiltro(userId, contaId, deEfetivo, ate);
         return {
           conta,
           saldoAtual: await saldoContaTx(tx, userId, conta),

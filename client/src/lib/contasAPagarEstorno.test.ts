@@ -609,6 +609,7 @@ describe("contasAPagarEstorno — tela e contrato oficial", () => {
     expect(page).not.toContain("motivoEstorno");
     expect(lista).not.toContain("liquidacaoEstornar");
     expect(v2Router).toContain("liquidacaoEstornar: protectedProcedure");
+    expect(v2Router).toContain("soltarConciliacaoDaLiquidacao(acesso.titularUserId, input.liquidacaoId)");
     expect(nucleo).toContain("async estornarLiquidacao(userId: number");
     expect(nucleo).toContain("Não é possível estornar um estorno.");
     expect(page.indexOf("gravarEstornoPendente")).toBeLessThan(page.indexOf("estornarPagamento.mutateAsync"));

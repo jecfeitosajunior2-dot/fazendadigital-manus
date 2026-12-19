@@ -24,6 +24,8 @@ export type ExtratoBancoLido = {
   formato: "ofx" | "csv";
   contaArquivo: string | null;
   linhas: ExtratoBancoLinha[];
+  saldoFinal: string | null;
+  dataSaldoFinal: string | null;
 };
 
 export type ResumoExtratoBanco = {
@@ -36,6 +38,8 @@ export type ResumoExtratoBanco = {
   contaArquivo: string | null;
   contaSituacao: SituacaoContaArquivo;
   aviso: string | null;
+  saldoFinal: string | null;
+  dataSaldoFinal: string | null;
 };
 
 const LIMITE_LINHAS = 2000;
@@ -119,9 +123,62 @@ function atribuirChaves(linhas: Array<Omit<ExtratoBancoLinha, "chave"> & { ident
   });
 }
 
+/** OFX do Banco do Brasil vem em Windows-1252. Ler como UTF-8 troca o acento por um losango. */
+export function decodificarTextoExtrato(bytes: Uint8Array): string {
+  const cabeca = new TextDecoder("latin1").decode(bytes.subarray(0, Math.min(bytes.length, 800)));
+  const charset = cabeca.match(/CHARSET:([A-Za-z0-9_-]+)/i)?.[1]?.toUpperCase() ?? "";
+  const encoding = cabeca.match(/ENCODING:([A-Za-z0-9_-]+)/i)?.[1]?.toUpperCase() ?? "";
+  const latino = charset === "1252" || charset === "WINDOWS-1252" || charset === "CP1252" || charset === "ISO-8859-1" || charset === "LATIN1";
+  if (latino) return new TextDecoder("windows-1252").decode(bytes);
+  if (encoding === "UTF-8" || charset === "UTF-8" || charset === "UNICODE") return new TextDecoder("utf-8").decode(bytes);
+  const utf8 = new TextDecoder("utf-8").decode(bytes);
+  if (utf8.includes("\uFFFD")) return new TextDecoder("windows-1252").decode(bytes);
+  return utf8;
+}
+
 function tag(bloco: string, nome: string): string {
   const achado = bloco.match(new RegExp(`<${nome}>([^<\\r\\n]*)`, "i"));
   return achado?.[1]?.trim() ?? "";
+}
+
+function valorSaldo(bruto: string): number | null {
+  const texto = bruto.trim().replace(/\s/g, "").replace(/^R\$/i, "");
+  if (!texto) return null;
+  if (/^[+\-−]?0+(?:[.,]0+)?$/.test(texto)) return 0;
+  return valorNumero(texto);
+}
+
+function saldoTexto(valor: number | null): string | null {
+  return valor == null ? null : valor.toFixed(2);
+}
+
+function ultimaData(linhas: Array<{ dataMovimento: string }>): string | null {
+  return linhas.map(linha => linha.dataMovimento).sort().at(-1) ?? null;
+}
+
+function saldoDoOfx(texto: string, dataLinhas: string | null): { saldoFinal: string | null; dataSaldoFinal: string | null } {
+  const bloco = texto.match(/<LEDGERBAL>([\s\S]*?)<\/LEDGERBAL>/i)?.[1];
+  if (!bloco) return { saldoFinal: null, dataSaldoFinal: dataLinhas };
+  const data = dataIso(tag(bloco, "DTASOF")) ?? dataLinhas;
+  return { saldoFinal: saldoTexto(valorSaldo(tag(bloco, "BALAMT"))), dataSaldoFinal: data };
+}
+
+/** O saldo informado no extrato. Aceita zero e negativo, porque a conta do banco pode estar assim. */
+export function lerSaldoInicialExtrato(bruto: string): number | null {
+  return valorSaldo(bruto);
+}
+
+/** A conta passa a valer no dia seguinte ao saldo do fim do extrato. */
+export function diaSeguinteExtrato(iso: string): string | null {
+  const partes = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!partes) return null;
+  const ano = Number(partes[1]);
+  const mes = Number(partes[2]);
+  const dia = Number(partes[3]);
+  const data = new Date(Date.UTC(ano, mes - 1, dia));
+  if (data.getUTCFullYear() !== ano || data.getUTCMonth() !== mes - 1 || data.getUTCDate() !== dia) return null;
+  data.setUTCDate(data.getUTCDate() + 1);
+  return data.toISOString().slice(0, 10);
 }
 
 function lerOfx(texto: string): ExtratoBancoLido | { erro: string } {
@@ -146,7 +203,8 @@ function lerOfx(texto: string): ExtratoBancoLido | { erro: string } {
     if (parciais.length > LIMITE_LINHAS) return { erro: MSG_EXTRATO_BANCO_LINHA };
   }
   if (parciais.length === 0) return { erro: MSG_EXTRATO_BANCO_SEM_LINHA };
-  return { formato: "ofx", contaArquivo, linhas: atribuirChaves(parciais) };
+  const linhas = atribuirChaves(parciais);
+  return { formato: "ofx", contaArquivo, linhas, ...saldoDoOfx(texto, ultimaData(linhas)) };
 }
 
 function separarColunas(linha: string, sep: string): string[] {
@@ -212,7 +270,8 @@ function lerCsv(texto: string): ExtratoBancoLido | { erro: string } {
     if (parciais.length > LIMITE_LINHAS) return { erro: MSG_EXTRATO_BANCO_LINHA };
   }
   if (parciais.length === 0) return { erro: MSG_EXTRATO_BANCO_SEM_LINHA };
-  return { formato: "csv", contaArquivo: null, linhas: atribuirChaves(parciais) };
+  const lidas = atribuirChaves(parciais);
+  return { formato: "csv", contaArquivo: null, linhas: lidas, saldoFinal: null, dataSaldoFinal: ultimaData(lidas) };
 }
 
 export function lerExtratoBanco(texto: string, nomeArquivo: string): ExtratoBancoLido | { erro: string } {
@@ -256,6 +315,8 @@ export function resumirExtratoBanco(
       : contaSituacao === "sem_numero"
         ? MSG_EXTRATO_BANCO_SEM_NUMERO
         : null,
+    saldoFinal: lido.saldoFinal,
+    dataSaldoFinal: lido.dataSaldoFinal,
   };
 }
 

@@ -5,8 +5,11 @@ import { describe, expect, it } from "vitest";
 import {
   MSG_EXTRATO_BANCO_CONTA,
   MSG_EXTRATO_BANCO_FORMATO,
+  diaSeguinteExtrato,
   ehExtratoBancoLido,
+  decodificarTextoExtrato,
   lerExtratoBanco,
+  lerSaldoInicialExtrato,
   parExtratoConfere,
   resumirExtratoBanco,
   situacaoContaArquivo,
@@ -71,9 +74,45 @@ describe("extratoBanco", () => {
     const lido = lerExtratoBanco(OFX, "banco.ofx");
     if (!ehExtratoBancoLido(lido)) throw new Error("leitura");
     const resumo = resumirExtratoBanco(lido, "35000-1", new Set([lido.linhas[0].chave]));
-    expect(resumo).toMatchObject({ total: 2, novas: 1, repetidas: 1, de: "2026-12-01", ate: "2026-12-05", contaSituacao: "confere", aviso: null });
+    expect(resumo).toMatchObject({ total: 2, novas: 1, repetidas: 1, de: "2026-12-01", ate: "2026-12-05", contaSituacao: "confere", aviso: null, saldoFinal: null, dataSaldoFinal: "2026-12-05" });
     expect(resumirExtratoBanco(lido, "40137-4", new Set()).aviso).toBe(MSG_EXTRATO_BANCO_CONTA);
     expect(lerExtratoBanco("nada aqui", "nota.txt")).toEqual({ erro: MSG_EXTRATO_BANCO_FORMATO });
+  });
+
+  it("lê o saldo do fim do OFX e a conta passa a valer no dia seguinte", () => {
+    const comSaldo = `${OFX.replace("</OFX>", "")}<LEDGERBAL>\n<BALAMT>1500.75\n<DTASOF>20261217\n</LEDGERBAL>\n</OFX>`;
+    const lido = lerExtratoBanco(comSaldo, "banco.ofx");
+    expect(ehExtratoBancoLido(lido)).toBe(true);
+    if (!ehExtratoBancoLido(lido)) return;
+    expect(lido.saldoFinal).toBe("1500.75");
+    expect(lido.dataSaldoFinal).toBe("2026-12-17");
+    expect(diaSeguinteExtrato("2026-12-17")).toBe("2026-12-18");
+    expect(diaSeguinteExtrato("2026-12-31")).toBe("2027-01-01");
+    expect(lerSaldoInicialExtrato("-1.016,02")).toBe(-1016.02);
+    expect(lerSaldoInicialExtrato("0,00")).toBe(0);
+    const csv = lerExtratoBanco("data;descricao;valor\n01/12/2026;Tarifa;-10,00\n", "extrato.csv");
+    if (!ehExtratoBancoLido(csv)) throw new Error("csv");
+    expect(csv.saldoFinal).toBeNull();
+    expect(csv.dataSaldoFinal).toBe("2026-12-01");
+  });
+
+  it("lê o acento do OFX do Banco do Brasil em Windows-1252", () => {
+    const cabeca = "OFXHEADER:100\nENCODING:USASCII\nCHARSET:1252\n<OFX><STMTTRN><DTPOSTED>20261204<TRNAMT>-20.00<FITID>1<MEMO>";
+    const memo = new Uint8Array([0x54, 0x52, 0x41, 0x4e, 0x53, 0x46, 0x45, 0x52, 0xca, 0x4e, 0x43, 0x49, 0x41]);
+    const cauda = "</STMTTRN></OFX>";
+    const bytes = new Uint8Array([
+      ...new TextEncoder().encode(cabeca),
+      ...memo,
+      ...new TextEncoder().encode(cauda),
+    ]);
+    const texto = decodificarTextoExtrato(bytes);
+    expect(texto).toContain("TRANSFERÊNCIA");
+    const lido = lerExtratoBanco(texto, "banco.ofx");
+    expect(ehExtratoBancoLido(lido)).toBe(true);
+    if (!ehExtratoBancoLido(lido)) return;
+    expect(lido.linhas[0]?.descricao).toBe("TRANSFERÊNCIA");
+    expect(decodificarTextoExtrato(new TextEncoder().encode("ENCODING:UTF-8\n<MEMO>COBRANÇA"))).toContain("COBRANÇA");
+    expect(decodificarTextoExtrato(new Uint8Array([0x46, 0xc1, 0x43, 0x49, 0x4c]))).toBe("FÁCIL");
   });
 
   it("sugere o par do mesmo valor e não reaproveita lançamento já conciliado", () => {

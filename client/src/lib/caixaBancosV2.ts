@@ -48,6 +48,8 @@ export type MovimentoExtratoV2 = {
   referencia?: string | null;
   liquidacaoId?: number | null;
   transferenciaId?: number | null;
+  movimentoOriginalId?: number | null;
+  contrapartePessoaId?: number | null;
 };
 
 export type ExtratoV2Oficial = {
@@ -124,6 +126,20 @@ export function periodoExtratoValido(filtro: Pick<FiltroExtratoV2, "de" | "ate">
 
 export function deveOmitirSaldoAcumulado(filtro: Pick<FiltroExtratoV2, "de" | "ate">): boolean {
   return Boolean(filtro.de || filtro.ate);
+}
+
+/** O histórico mostra o que ainda vale. O estorno e o lançamento que ele cancelou ficam de fora. O saldo continua contando os dois. */
+export function movimentosVisiveisNoExtrato(
+  movimentos: readonly MovimentoExtratoV2[],
+): MovimentoExtratoV2[] {
+  const cancelados = new Set<number>();
+  for (const movimento of movimentos) {
+    if (!movimento.natureza.startsWith("estorno_")) continue;
+    if (movimento.movimentoOriginalId != null) cancelados.add(movimento.movimentoOriginalId);
+  }
+  return movimentos.filter(movimento => (
+    !movimento.natureza.startsWith("estorno_") && !cancelados.has(movimento.id)
+  ));
 }
 
 export function rotuloDirecaoExtrato(direcao: string): "Entrada" | "Saída" | string {
@@ -273,4 +289,114 @@ export function contasParaListagemCaixa(
 ): ContaFinanceiraV2Oficial[] {
   const visiveis = contasVisiveisParaUsuario(contas, userId);
   return somenteAtivas ? visiveis.filter(c => c.ativa) : visiveis;
+}
+
+/** A data já está no topo do quadro. A hora e o documento longo só atravancam a descrição. */
+export function textoVisivelExtratoBanco(descricao: string, dataIso: string): string {
+  let texto = restaurarLetraExtratoBanco(descricao);
+  const partes = dataIso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (partes) {
+    const [, ano, mes, dia] = partes;
+    for (const data of [`${dia}/${mes}/${ano}`, `${dia}/${mes}`, `${ano}-${mes}-${dia}`]) {
+      texto = texto.split(data).join(" ");
+    }
+  }
+  texto = texto
+    .replace(/\b\d{2}:\d{2}(?::\d{2})?\b/g, " ")
+    .replace(/\b\d{2}\/\d{2}(?:\/\d{2,4})?\b/g, " ")
+    .replace(/\b\d{8,}\b/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\s+-\s+(?=-)/g, " ")
+    .trim()
+    .replace(/^(?:-\s*)+|(?:\s*-)+$/g, "")
+    .trim();
+  return texto || descricao.replace(/\s+/g, " ").trim();
+}
+
+/** O quadro do sistema mostra o tipo, a pessoa e a descrição só quando ela acrescenta algo. */
+export function resumoSistemaConciliacao(natureza: string, descricao: string, nomePessoa: string): string {
+  const tipo = natureza.startsWith("transferencia") ? "Transferência" : rotuloNaturezaExtrato(natureza);
+  const pessoa = nomePessoa.trim();
+  const partes = [tipo];
+  if (pessoa && pessoa.toLowerCase() !== tipo.toLowerCase()) partes.push(pessoa);
+  let resto = descricao.trim();
+  for (const pedaco of [tipo, pessoa]) {
+    if (!pedaco) continue;
+    resto = resto.replace(new RegExp(pedaco.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "ig"), " ");
+  }
+  resto = resto.replace(/[·\-]+/g, " ").replace(/\s+/g, " ").trim();
+  if (/^(de|do|da|para|por)$/i.test(resto)) resto = "";
+  if (resto) partes.push(resto);
+  return partes.join(" · ");
+}
+
+/** O arquivo antigo do banco trocou o acento por um losango. Estas palavras voltam ao normal. */
+function restaurarLetraExtratoBanco(descricao: string): string {
+  const trocas: Array<[RegExp, string]> = [
+    [/APLICA\uFFFD{1,2}O/gi, "APLICAÇÃO"],
+    [/LIQUIDA\uFFFD{1,2}O/gi, "LIQUIDAÇÃO"],
+    [/REMUNERA\uFFFD{1,2}O/gi, "REMUNERAÇÃO"],
+    [/MANUTEN\uFFFD{1,2}O/gi, "MANUTENÇÃO"],
+    [/OPERA\uFFFD{1,2}O/gi, "OPERAÇÃO"],
+    [/MOVIMENTA\uFFFD{1,2}O/gi, "MOVIMENTAÇÃO"],
+    [/TRANSFER\uFFFDNCIA/gi, "TRANSFERÊNCIA"],
+    [/AG\uFFFDNCIA/gi, "AGÊNCIA"],
+    [/COBRAN\uFFFDA/gi, "COBRANÇA"],
+    [/POUPAN\uFFFDA/gi, "POUPANÇA"],
+    [/D\uFFFDBITO/gi, "DÉBITO"],
+    [/CR\uFFFDDITO/gi, "CRÉDITO"],
+    [/SERVI\uFFFDO/gi, "SERVIÇO"],
+    [/CART\uFFFDO/gi, "CARTÃO"],
+    [/CONV\uFFFDNIO/gi, "CONVÊNIO"],
+    [/F\uFFFDCIL/gi, "FÁCIL"],
+  ];
+  return trocas.reduce((atual, [de, para]) => atual.replace(de, para), descricao);
+}
+
+export type PedidoLancamentoExtrato = {
+  contaId: number;
+  data: string;
+  valorCampo: string;
+  descricao: string;
+  retorno: string;
+};
+
+function valorBancoParaCampo(valor: string): string {
+  const numero = Number(valor);
+  if (!Number.isFinite(numero) || numero <= 0) return "";
+  return numero.toFixed(2).replace(".", ",");
+}
+
+/** Abre a despesa ou a receita já com a data, o valor e a descrição da linha do banco. */
+export function caminhoLancamentoDoExtrato(input: {
+  direcao: "entrada" | "saida";
+  contaId: number;
+  data: string;
+  valor: string;
+  descricao: string;
+}): string {
+  const retorno = `/financeiro/v2/contas/${input.contaId}/extrato`;
+  const params = new URLSearchParams({
+    extratoConta: String(input.contaId),
+    extratoData: input.data.slice(0, 10),
+    extratoValor: input.valor,
+    extratoDescricao: input.descricao.slice(0, 255),
+    retorno,
+  });
+  const base = input.direcao === "entrada" ? "/financeiro/contas-a-receber/nova" : "/financeiro/contas-a-pagar/nova";
+  return `${base}?${params.toString()}`;
+}
+
+export function pedidoLancamentoDoExtrato(search: string): PedidoLancamentoExtrato | null {
+  const bruto = search.startsWith("?") ? search.slice(1) : search;
+  const params = new URLSearchParams(bruto);
+  const contaId = Number(params.get("extratoConta"));
+  const data = params.get("extratoData")?.trim() ?? "";
+  const valorCampo = valorBancoParaCampo(params.get("extratoValor")?.trim() ?? "");
+  const descricao = params.get("extratoDescricao")?.trim() ?? "";
+  const retorno = params.get("retorno")?.trim() ?? "";
+  if (!Number.isInteger(contaId) || contaId <= 0) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !valorCampo || !descricao) return null;
+  if (retorno !== `/financeiro/v2/contas/${contaId}/extrato`) return null;
+  return { contaId, data, valorCampo, descricao, retorno };
 }

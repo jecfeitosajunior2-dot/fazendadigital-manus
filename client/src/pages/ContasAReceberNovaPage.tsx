@@ -10,6 +10,7 @@ import { formatDateInputLocal } from "@/lib/date-utils";
 import { trpc } from "@/lib/trpc";
 import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { contasAReceberDetalhePath, filtrosContasAReceberTodasDatas } from "@/lib/contasAReceberListagem";
+import { pedidoLancamentoDoExtrato } from "@/lib/caixaBancosV2";
 import {
   FORMAS_RECEITA,
   MAX_ANEXOS_RECEITA,
@@ -151,6 +152,7 @@ function lerArquivoEscolhido(evento: ChangeEvent<HTMLInputElement>, aoEscolher: 
 export default function ContasAReceberNovaPage() {
   const [, setLocation] = useLocation();
   const search = useSearch();
+  const pedidoExtrato = pedidoLancamentoDoExtrato(search);
   const utils = trpc.useUtils();
   const utilsRef = useRef(utils);
   utilsRef.current = utils;
@@ -181,6 +183,7 @@ export default function ContasAReceberNovaPage() {
     [hojeISO, search],
   );
   const criarReceita = trpc.financeiroV2.titulosCreateManual.useMutation();
+  const criarEReceberExtrato = trpc.financeiroV2.tituloCreateELiquidarExtrato.useMutation();
   const guardarAnexo = trpc.financeiroV2.receitaAnexoGuardar.useMutation();
   const apropriarReceita = trpc.financeiroV2.titulosApropriar.useMutation();
   const categoriasQuery = trpc.financeiroV2.categoriasList.useQuery();
@@ -194,14 +197,37 @@ export default function ContasAReceberNovaPage() {
     () => centrosParaReceita(centrosQuery.data ?? [], receita.fazendaOrigemId),
     [centrosQuery.data, receita.fazendaOrigemId],
   );
-  const contas = useMemo(
-    () => contasParaReceita(contasQuery.data ?? [], receita.fazendaOrigemId),
-    [contasQuery.data, receita.fazendaOrigemId],
-  );
+  const contas = useMemo(() => {
+    const lista = contasParaReceita(contasQuery.data ?? [], receita.fazendaOrigemId);
+    if (!pedidoExtrato || lista.some(conta => conta.id === pedidoExtrato.contaId)) return lista;
+    const daConta = (contasQuery.data ?? []).find(conta => conta.id === pedidoExtrato.contaId);
+    return daConta ? [daConta, ...lista] : lista;
+  }, [contasQuery.data, receita.fazendaOrigemId, pedidoExtrato?.contaId]);
+  const fazendaDaContaExtrato = pedidoExtrato
+    ? ((contasQuery.data ?? []).find(conta => conta.id === pedidoExtrato.contaId)?.fazendaId ?? null)
+    : null;
 
   useEffect(() => {
     limparRascunhoReceita();
   }, []);
+
+  useEffect(() => {
+    if (!pedidoExtrato) return;
+    setReceita(atual => aplicarParcelamentoReceita({
+      ...atual,
+      descricao: pedidoExtrato.descricao,
+      valorOriginal: pedidoExtrato.valorCampo,
+      dataCompetencia: pedidoExtrato.data,
+      contaRecebimentoId: String(pedidoExtrato.contaId),
+    }, "avista"));
+  }, [pedidoExtrato?.contaId, pedidoExtrato?.data, pedidoExtrato?.valorCampo, pedidoExtrato?.descricao]);
+
+  useEffect(() => {
+    if (!pedidoExtrato || !fazendaDaContaExtrato) return;
+    setReceita(atual => atual.fazendaOrigemId
+      ? atual
+      : { ...atual, fazendaOrigemId: String(fazendaDaContaExtrato), contaRecebimentoId: String(pedidoExtrato.contaId) });
+  }, [pedidoExtrato?.contaId, fazendaDaContaExtrato]);
 
   const fazendasAtivas = useMemo(() => {
     const base = fazendasParaLancamento(fazendas);
@@ -417,10 +443,10 @@ export default function ContasAReceberNovaPage() {
 
   const voltar = () => {
     limparRascunhoReceita();
-    setLocation(caminhoListaApartirDaReceita(search));
+    setLocation(pedidoExtrato?.retorno ?? caminhoListaApartirDaReceita(search));
   };
 
-  const salvando = criarReceita.isPending || apropriarReceita.isPending || guardarAnexo.isPending;
+  const salvando = criarReceita.isPending || criarEReceberExtrato.isPending || apropriarReceita.isPending || guardarAnexo.isPending;
   const avisoRateio = errosReceita.geral === MSG_RECEITA_RATEIO
     || errosReceita.geral === MSG_RECEITA_CATEGORIA
     || errosReceita.geral === MSG_RECEITA_CATEGORIA_UNICA
@@ -444,14 +470,27 @@ export default function ContasAReceberNovaPage() {
     try {
       const anexosDasParcelas = pedidosAnexoParcela(receita);
       const anexosPedidos = receita.anexos.length + anexosDasParcelas.reduce((soma, item) => soma + item.anexos.length, 0);
-      const resultado = await criarReceita.mutateAsync({
+      const parcelasBanco = validado.payload.parcelas ?? [];
+      if (pedidoExtrato && parcelasBanco.length !== 1) {
+        setErrosReceita({ geral: "O lançamento do banco fica em uma parcela, nesta conta.", linhas: {} });
+        return;
+      }
+      const dadosCadastro = {
         ...validado.payload,
         formaPagamento: receita.formaPagamento || null,
-        contaRecebimentoId: receita.contaRecebimentoId ? Number(receita.contaRecebimentoId) : null,
+        contaRecebimentoId: pedidoExtrato ? pedidoExtrato.contaId : (receita.contaRecebimentoId ? Number(receita.contaRecebimentoId) : null),
         anexos: receita.anexos,
         anexosParcelas: anexosDasParcelas,
         idempotencyKey: chaveReceitaRef.current,
-      });
+      };
+      const resultado = pedidoExtrato
+        ? await criarEReceberExtrato.mutateAsync({
+          ...dadosCadastro,
+          contaRecebimentoId: pedidoExtrato.contaId,
+          dataLiquidacao: pedidoExtrato.data,
+          parcelas: parcelasBanco,
+        })
+        : await criarReceita.mutateAsync(dadosCadastro);
       const itens = apropriacaoDaReceita(receita);
       let rateioFalhou = false;
       if (resultado.id && itens.length > 0) {
@@ -466,17 +505,20 @@ export default function ContasAReceberNovaPage() {
         || (anexosPedidos > 0 && resultado.anexosSalvos !== anexosPedidos);
       if (rateioFalhou) toast.error(MSG_RECEITA_RATEIO_NAO_ENTROU);
       else if (complementoFalhou) toast.error(MSG_RECEITA_COMPLEMENTO_NAO_ENTROU);
-      else toast.success(MSG_RECEITA_CADASTRADA);
+      else toast.success(pedidoExtrato ? "Receita cadastrada e recebida nesta conta." : MSG_RECEITA_CADASTRADA);
       chaveReceitaRef.current = novaChaveIdempotenciaTituloManual();
       await utils.financeiroV2.titulosList.invalidate();
       limparRascunhoReceita();
       const incompleta = rateioFalhou || complementoFalhou;
       setLocation(
-        resultado.id && incompleta
-          ? contasAReceberDetalhePath(resultado.id, filtros)
-          : caminhoListaApartirDaReceita(search),
+        pedidoExtrato
+          ? pedidoExtrato.retorno
+          : resultado.id && incompleta
+            ? contasAReceberDetalhePath(resultado.id, filtros)
+            : caminhoListaApartirDaReceita(search),
       );
     } catch (erro) {
+      if (pedidoExtrato) chaveReceitaRef.current = novaChaveIdempotenciaTituloManual();
       const falha = erro as { data?: { code?: string }; message?: string };
       toast.error(mensagemErroReceitaManual(falha.data?.code, falha.message));
     }
@@ -580,6 +622,7 @@ export default function ContasAReceberNovaPage() {
               <Campo label="Valor total" erro={errosReceita.valorOriginal}>
                 <CampoValor
                   required
+                  readOnly={Boolean(pedidoExtrato)}
                   value={receita.valorOriginal}
                   invalid={Boolean(errosReceita.valorOriginal)}
                   onChange={valorOriginal => {
@@ -758,8 +801,10 @@ export default function ContasAReceberNovaPage() {
               <Campo label="Parcelamento">
                 <FormSelect
                   variant="light"
+                  disabled={Boolean(pedidoExtrato)}
                   value={opcaoParcelamentoReceita(receita)}
                   onChange={opcao => {
+                    if (pedidoExtrato) return;
                     if (opcao === OPCAO_PARCELAMENTO_MAIS) setTextoMais(String(PARCELA_RECEITA_LIVRE));
                     setPercentualEditado({});
                     setReceita(atual => aplicarParcelamentoReceita(atual, opcao));
@@ -802,7 +847,10 @@ export default function ContasAReceberNovaPage() {
                   value={receita.contaRecebimentoId}
                   placeholder="Digite a conta"
                   opcoes={contas.map(conta => ({ id: String(conta.id), nome: conta.nome }))}
-                  onChange={contaRecebimentoId => setReceita(atual => ({ ...atual, contaRecebimentoId }))}
+                  onChange={contaRecebimentoId => {
+                    if (pedidoExtrato) return;
+                    setReceita(atual => ({ ...atual, contaRecebimentoId }));
+                  }}
                 />
               </Campo>
             </div>
@@ -1203,6 +1251,7 @@ export function CampoValor({
   invalid,
   required,
   readOnly,
+  autoComplete,
 }: {
   value: string;
   onChange: (valor: string) => void;
@@ -1210,6 +1259,7 @@ export function CampoValor({
   invalid?: boolean;
   required?: boolean;
   readOnly?: boolean;
+  autoComplete?: string;
 }) {
   const [focado, setFocado] = useState(false);
   const exibido = focado ? textoDigitandoValor(value) : (value.trim() ? textoFormatadoValor(value) : "");
@@ -1223,6 +1273,8 @@ export function CampoValor({
       <span className="shrink-0 text-[13px] text-gray-500">R$</span>
       <input
         inputMode="decimal"
+        autoComplete={autoComplete}
+        name={autoComplete === "off" ? "saldo-abertura-conta" : undefined}
         readOnly={readOnly}
         value={exibido}
         placeholder="0,00"

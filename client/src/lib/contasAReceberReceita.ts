@@ -395,6 +395,10 @@ function queryListaReceber(search: string): string {
   }
   const fazenda = origem.get("fazenda")?.trim() ?? "";
   if (/^\d+$/.test(fazenda)) params.set("fazenda", fazenda);
+  for (const chave of ["extratoConta", "extratoData", "extratoValor", "extratoDescricao", "retorno"] as const) {
+    const valor = origem.get(chave)?.trim() ?? "";
+    if (valor) params.set(chave, valor);
+  }
   const qs = params.toString();
   return qs ? `?${qs}` : "";
 }

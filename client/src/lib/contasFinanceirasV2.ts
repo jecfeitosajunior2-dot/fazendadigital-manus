@@ -4,6 +4,7 @@
  */
 
 import { dinheiroNaoNegativo, fromCentavos, toCentavos } from "@shared/financeiroMoeda";
+import { lerSaldoInicialExtrato } from "@shared/extratoBanco";
 import {
   FINANCEIRO_CONTA_TIPOS,
   isFinanceiroContaTipo,
@@ -173,6 +174,33 @@ export function fazendaIdDoFormulario(valor?: string): { ok: true; fazendaId: nu
   const id = Number(texto);
   if (!Number.isInteger(id) || id <= 0) return { ok: false };
   return { ok: true, fazendaId: id };
+}
+
+/** Correção do saldo inicial. Aceita zero e negativo, como o saldo do banco. */
+export function parseSaldoInicialCorrecao(raw: string): { ok: true; valor: number } | { ok: false } {
+  const valor = lerSaldoInicialExtrato(raw);
+  if (valor == null || !Number.isFinite(valor)) return { ok: false };
+  return { ok: true, valor: fromCentavos(toCentavos(valor)) };
+}
+
+export function textoSaldoInicialCampo(valor: string | number | null | undefined): string {
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return "";
+  const negativo = n < 0;
+  const [inteiro, frac = "00"] = Math.abs(n).toFixed(2).split(".");
+  const milhar = inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${negativo ? "-" : ""}${milhar},${frac}`;
+}
+
+export function saldoAtualAposCorrigirInicial(
+  saldoAtual: string | number | null | undefined,
+  saldoAbertura: string | number | null | undefined,
+  novoSaldo: number,
+): number | null {
+  const atual = Number(saldoAtual);
+  const abertura = Number(saldoAbertura);
+  if (!Number.isFinite(atual) || !Number.isFinite(abertura) || !Number.isFinite(novoSaldo)) return null;
+  return fromCentavos(toCentavos(atual) - toCentavos(abertura) + toCentavos(novoSaldo));
 }
 
 export function parseSaldoAberturaContaV2(raw: string): { ok: true; valor: number } | { ok: false } {

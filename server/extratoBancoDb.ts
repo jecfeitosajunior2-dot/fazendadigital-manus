@@ -78,12 +78,18 @@ export async function importarExtratoBanco(
     let gravadas = 0;
     for (const linha of lido.linhas) {
       const [resultado] = await pool.query<ResultSetHeader>(
-        `INSERT IGNORE INTO financeiro_extrato_banco
+        `INSERT INTO financeiro_extrato_banco
           (user_id, conta_id, data_movimento, direcao, valor, descricao, chave)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [userId, contaId, linha.dataMovimento, linha.direcao, linha.valor, linha.descricao, linha.chave],
+         VALUES (?, ?, ?, ?, ?, ?, ?) AS novo
+         ON DUPLICATE KEY UPDATE
+          descricao = IF(
+            LOCATE(?, financeiro_extrato_banco.descricao) > 0 AND LOCATE(?, novo.descricao) = 0,
+            novo.descricao,
+            financeiro_extrato_banco.descricao
+          )`,
+        [userId, contaId, linha.dataMovimento, linha.direcao, linha.valor, linha.descricao, linha.chave, "\uFFFD", "\uFFFD"],
       );
-      gravadas += resultado.affectedRows;
+      if (resultado.affectedRows === 1) gravadas += 1;
     }
     return { gravadas, repetidas: lido.linhas.length - gravadas };
   } finally {
@@ -102,7 +108,7 @@ export async function listarExtratoBanco(
   const pool = createMysqlPool(1);
   try {
     const [linhas] = await pool.query<RowDataPacket[]>(
-      `SELECT id, data_movimento AS dataMovimento, direcao, valor, descricao, movimento_id AS movimentoId
+      `SELECT id, DATE_FORMAT(data_movimento, '%Y-%m-%d') AS dataMovimento, direcao, valor, descricao, movimento_id AS movimentoId
          FROM financeiro_extrato_banco
         WHERE user_id = ? AND conta_id = ?
           AND (? IS NULL OR data_movimento >= ?)
@@ -147,13 +153,13 @@ export async function conciliarExtratoBanco(
   const pool = createMysqlPool(1);
   try {
     const [banco] = await pool.query<RowDataPacket[]>(
-      `SELECT id, data_movimento AS dataMovimento, direcao, valor, movimento_id AS movimentoId
+      `SELECT id, DATE_FORMAT(data_movimento, '%Y-%m-%d') AS dataMovimento, direcao, valor, movimento_id AS movimentoId
          FROM financeiro_extrato_banco
         WHERE id = ? AND user_id = ? AND conta_id = ?`,
       [linhaBancoId, userId, contaId],
     );
     const [sistema] = await pool.query<RowDataPacket[]>(
-      `SELECT id, data_movimento AS dataMovimento, direcao, valor
+      `SELECT id, DATE_FORMAT(data_movimento, '%Y-%m-%d') AS dataMovimento, direcao, valor
          FROM financeiro_movimentos
         WHERE id = ? AND user_id = ? AND conta_id = ?`,
       [movimentoId, userId, contaId],
@@ -209,6 +215,59 @@ export async function desfazerConciliacaoExtratoBanco(
       [userId, contaId, movimentoId],
     );
     if (resultado.affectedRows !== 1) throw new ExtratoBancoErro(MSG_EXTRATO_BANCO_PAR);
+    return { ok: true };
+  } finally {
+    await pool.end();
+  }
+}
+
+/** O estorno desfaz o dinheiro. Se esse movimento estava ligado ao banco, a linha volta a ficar pendente. */
+export async function soltarConciliacaoDaLiquidacao(
+  userId: number,
+  liquidacaoId: number,
+): Promise<{ ok: true }> {
+  const pool = createMysqlPool(1);
+  try {
+    const [movimentos] = await pool.query<RowDataPacket[]>(
+      `SELECT id FROM financeiro_movimentos
+        WHERE user_id = ? AND liquidacao_id = ?
+        LIMIT 1`,
+      [userId, liquidacaoId],
+    );
+    const movimentoId = movimentos[0]?.id;
+    if (movimentoId == null) return { ok: true };
+    await pool.query<ResultSetHeader>(
+      `UPDATE financeiro_extrato_banco
+          SET movimento_id = NULL
+        WHERE user_id = ? AND movimento_id = ?`,
+      [userId, Number(movimentoId)],
+    );
+    return { ok: true };
+  } finally {
+    await pool.end();
+  }
+}
+
+/** O estorno da transferência desfaz as duas pernas. Cada linha do banco ligada a elas volta a ficar pendente. */
+export async function soltarConciliacaoDaTransferencia(
+  userId: number,
+  transferenciaId: number,
+): Promise<{ ok: true }> {
+  const pool = createMysqlPool(1);
+  try {
+    const [movimentos] = await pool.query<RowDataPacket[]>(
+      `SELECT id FROM financeiro_movimentos
+        WHERE user_id = ? AND transferencia_id = ?`,
+      [userId, transferenciaId],
+    );
+    const ids = movimentos.map(movimento => Number(movimento.id)).filter(id => Number.isInteger(id) && id > 0);
+    if (ids.length === 0) return { ok: true };
+    await pool.query<ResultSetHeader>(
+      `UPDATE financeiro_extrato_banco
+          SET movimento_id = NULL
+        WHERE user_id = ? AND movimento_id IN (?)`,
+      [userId, ids],
+    );
     return { ok: true };
   } finally {
     await pool.end();

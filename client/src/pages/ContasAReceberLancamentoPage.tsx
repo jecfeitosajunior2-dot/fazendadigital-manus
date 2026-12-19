@@ -33,7 +33,7 @@ import {
 import {
   MSG_DESPESA_FORNECEDOR,
   categoriasParaDespesa,
-  fornecedoresAtivosDespesa,
+  contrapartesDespesa,
 } from "@/lib/contasAPagarDespesa";
 import {
   MSG_NAO_E_CONTA_A_RECEBER,
@@ -294,7 +294,7 @@ export default function ContasAReceberLancamentoPage() {
   const totalTexto = valorTexto || (titulo ? formatarValorDigitadoDeOficial(titulo.valorOriginal) : "");
   const pessoasLista = pessoasQuery.data ?? [];
   const pagadores = ehPagar
-    ? fornecedoresAtivosDespesa(pessoasLista.filter(pessoa => pessoa.tipo === "fornecedor"))
+    ? contrapartesDespesa(pessoasLista)
     : pagadoresAtivosReceita(pessoasLista);
   const opcoesCategoria = categorias.map(categoria => ({
     id: String(categoria.id),

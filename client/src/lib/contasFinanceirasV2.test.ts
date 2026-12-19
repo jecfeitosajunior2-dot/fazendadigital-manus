@@ -16,6 +16,8 @@ import {
   deveOrientarCadastroContaV2,
   opcoesBancoContaV2,
   parseSaldoAberturaContaV2,
+  parseSaldoInicialCorrecao,
+  saldoAtualAposCorrigirInicial,
   rotuloSituacaoContaV2,
   rotuloTipoContaV2,
   temContaV2Ativa,
@@ -138,6 +140,9 @@ describe("contasFinanceirasV2 — apresentação e validação", () => {
     expect(parseSaldoAberturaContaV2("1.250,40")).toEqual({ ok: true, valor: 1250.4 });
     expect(parseSaldoAberturaContaV2("")).toEqual({ ok: false });
     expect(parseSaldoAberturaContaV2("-1")).toEqual({ ok: false });
+    expect(parseSaldoInicialCorrecao("-1.234,56")).toEqual({ ok: true, valor: -1234.56 });
+    expect(parseSaldoInicialCorrecao("")).toEqual({ ok: false });
+    expect(saldoAtualAposCorrigirInicial(28373.72, 23182.10, 20000)).toBe(25191.62);
     expect(validarCadastroContaV2({
       nome: "",
       tipo: "",
@@ -192,6 +197,8 @@ describe("contasFinanceirasV2 — tela e separação do legado", () => {
     expect(page).toContain("FINANCEIRO_CONTAS_V2_NOVA_PATH");
     expect(cadastro).toContain("financeiroV2.contasCreate");
     expect(cadastro).toContain("financeiroV2.contasGet");
+    expect(cadastro).toContain("autoComplete=\"off\"");
+    expect(cadastro).toContain("numero-conta-bancaria");
     expect(cadastro).toContain("Cadastrar conta");
     expect(cadastro).toContain("Editar conta");
     expect(app).toContain("ContasFinanceirasV2CadastroPage");

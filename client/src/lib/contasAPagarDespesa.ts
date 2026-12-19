@@ -46,6 +46,7 @@ export type FornecedorDespesaV2 = {
   id: number;
   nome: string;
   ativo?: boolean | null;
+  tipo?: string | null;
 };
 
 export type FazendaDespesaV2 = {
@@ -155,6 +156,17 @@ export function fornecedoresAtivosDespesa(
   pessoas: readonly FornecedorDespesaV2[],
 ): FornecedorDespesaV2[] {
   return pessoas.filter(pessoa => pessoa.ativo !== false);
+}
+
+/** A despesa pode ser paga a fornecedor, funcionário ou cliente. Sem tipo, o registro antigo continua valendo. */
+export function contrapartesDespesa(
+  pessoas: readonly FornecedorDespesaV2[],
+): FornecedorDespesaV2[] {
+  return pessoas.filter(pessoa => {
+    if (pessoa.ativo === false) return false;
+    if (!pessoa.tipo) return true;
+    return pessoa.tipo === "fornecedor" || pessoa.tipo === "funcionario" || pessoa.tipo === "cliente";
+  });
 }
 
 export const FINANCEIRO_CONTAS_A_PAGAR_NOVA_PATH = `${FINANCEIRO_CONTAS_A_PAGAR_PATH}/nova`;

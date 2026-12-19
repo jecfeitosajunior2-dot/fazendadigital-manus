@@ -1447,6 +1447,30 @@ describe("financeiroNucleo — Caixa e Bancos 4.2", () => {
     })).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
+  it("lançamento avulso entra no extrato e a saída sem saldo é recusada", async () => {
+    const store = criarStore();
+    const svc = createFinanceiroNucleoService(store);
+    const caixa = await svc.criarContaFinanceira(10, { nome: "Caixa", tipo: "caixa", saldoAbertura: 100, dataSaldoAbertura: "2026-01-01" });
+    const criado = await svc.criarLancamentoAvulso(10, {
+      contaId: caixa.id,
+      dataMovimento: "2026-03-01",
+      direcao: "entrada",
+      valor: 40,
+      descricao: "PIX do banco",
+      contrapartePessoaId: null,
+    });
+    expect(store.movimentos.find(item => item.id === criado.movimentoId)?.natureza).toBe("ajuste");
+    const extrato = await svc.extrato(10, caixa.id);
+    expect(Number(extrato.saldoAtual)).toBe(140);
+    await expect(svc.criarLancamentoAvulso(10, {
+      contaId: caixa.id,
+      dataMovimento: "2026-03-02",
+      direcao: "saida",
+      valor: 999,
+      descricao: "Saída alta",
+    })).rejects.toMatchObject({ message: MSG_FIN_SALDO_INSUFICIENTE });
+  });
+
   it("retry da mesma chave não duplica e falha na validação não grava", async () => {
     const store = criarStore();
     const svc = createFinanceiroNucleoService(store);
@@ -1484,6 +1508,43 @@ describe("financeiroNucleo — Caixa e Bancos 4.2", () => {
       nome: "Caixa novo", tipo: "caixa", saldoAbertura: 1,
     })).rejects.toMatchObject({ message: MSG_FIN_CONTA_ABERTURA_TRAVADA });
     await expect(svc.atualizarConta(99, a.id, { nome: "X", tipo: "caixa" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("corrige só o saldo inicial e mantém a data, mesmo com movimento", async () => {
+    const store = criarStore();
+    const svc = createFinanceiroNucleoService(store);
+    const a = await svc.criarContaFinanceira(10, { nome: "A", tipo: "caixa", saldoAbertura: 800, dataSaldoAbertura: "2026-01-01" });
+    const b = await svc.criarContaFinanceira(10, { nome: "B", tipo: "caixa", saldoAbertura: 0, dataSaldoAbertura: "2026-01-01" });
+    await svc.criarTransferencia(10, {
+      contaOrigemId: a.id, contaDestinoId: b.id, dataTransferencia: "2026-03-01", valor: 100, idempotencyKey: "tr-corrige",
+    });
+    expect(await svc.calcularSaldoConta(10, a.id)).toBe(700);
+    const corrigido = await svc.corrigirSaldoInicial(10, a.id, 950);
+    expect(corrigido.dataSaldoAbertura).toBe("2026-01-01");
+    expect(Number(corrigido.saldoAbertura)).toBe(950);
+    expect(corrigido.saldoAtual).toBe(850);
+    const depois = await svc.obterConta(10, a.id);
+    expect(depois.dataSaldoAbertura).toBe("2026-01-01");
+    expect(Number(depois.saldoAbertura)).toBe(950);
+    expect(depois.saldoAtual).toBe(850);
+    expect(store.movimentos.some(movimento => movimento.contaId === a.id)).toBe(true);
+    await expect(svc.corrigirSaldoInicial(10, a.id, 950)).rejects.toMatchObject({ message: "Informe um saldo inicial diferente do atual." });
+    await expect(svc.corrigirSaldoInicial(99, a.id, 10)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("o saldo do fim do extrato vira o saldo inicial e o movimento anterior deixa de entrar na conta", async () => {
+    const store = criarStore();
+    const svc = createFinanceiroNucleoService(store);
+    const a = await svc.criarContaFinanceira(10, { nome: "Banco", tipo: "conta_corrente", saldoAbertura: 100, dataSaldoAbertura: "2026-01-01" });
+    const b = await svc.criarContaFinanceira(10, { nome: "Caixa", tipo: "caixa", saldoAbertura: 0, dataSaldoAbertura: "2026-01-01" });
+    await svc.criarTransferencia(10, {
+      contaOrigemId: a.id, contaDestinoId: b.id, dataTransferencia: "2026-03-01", valor: 40, idempotencyKey: "tr-extrato",
+    });
+    expect(await svc.calcularSaldoConta(10, a.id)).toBe(60);
+    const definido = await svc.definirSaldoInicialPeloExtrato(10, a.id, 1500.75, "2026-12-17");
+    expect(definido.dataSaldoAbertura).toBe("2026-12-18");
+    expect(await svc.calcularSaldoConta(10, a.id)).toBe(1500.75);
+    expect(store.movimentos.some(movimento => movimento.contaId === a.id)).toBe(true);
   });
 
   it("reativação não muda saldo nem movimentos", async () => {

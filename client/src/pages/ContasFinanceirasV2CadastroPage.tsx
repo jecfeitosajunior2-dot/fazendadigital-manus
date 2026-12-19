@@ -129,6 +129,7 @@ export default function ContasFinanceirasV2CadastroPage() {
           <span className="text-[13px]">Voltar</span>
         </button>
         <form
+          autoComplete="off"
           onSubmit={evento => {
             evento.preventDefault();
             enviar();
@@ -199,13 +200,14 @@ function CamposConta({
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
       <div className={incluirAbertura ? "grid grid-cols-1 items-end gap-4 lg:col-span-12 lg:grid-cols-[minmax(0,1fr)_180px_180px]" : "contents"}>
         <Campo className={incluirAbertura ? undefined : "lg:col-span-12"} label="Nome da conta" erro={erros.nome} required>
-          <FormInput variant="light" required value={form.nome} invalid={Boolean(erros.nome)} onChange={nome => setForm(atual => ({ ...atual, nome }))} />
+          <FormInput variant="light" required autoComplete="off" name="nome-da-conta" value={form.nome} invalid={Boolean(erros.nome)} onChange={nome => setForm(atual => ({ ...atual, nome }))} />
         </Campo>
         {incluirAbertura ? (
           <>
             <Campo label="Saldo de abertura" erro={erros.saldoAbertura} required>
               <CampoValor
                 required
+                autoComplete="off"
                 value={form.saldoAbertura}
                 invalid={Boolean(erros.saldoAbertura)}
                 onChange={saldoAbertura => setForm(atual => ({ ...atual, saldoAbertura }))}
@@ -243,10 +245,10 @@ function CamposConta({
         </FormSelect>
       </Campo>
       <Campo className="lg:col-span-3" label="Agência" erro={erros.agencia}>
-        <FormInput variant="light" value={form.agencia} invalid={Boolean(erros.agencia)} onChange={agencia => setForm(atual => ({ ...atual, agencia }))} />
+        <FormInput variant="light" autoComplete="off" name="agencia-bancaria" value={form.agencia} invalid={Boolean(erros.agencia)} onChange={agencia => setForm(atual => ({ ...atual, agencia }))} />
       </Campo>
       <Campo className="lg:col-span-3" label="Número da conta" erro={erros.numeroConta}>
-        <FormInput variant="light" value={form.numeroConta} invalid={Boolean(erros.numeroConta)} onChange={numeroConta => setForm(atual => ({ ...atual, numeroConta }))} />
+        <FormInput variant="light" autoComplete="off" name="numero-conta-bancaria" inputMode="text" value={form.numeroConta} invalid={Boolean(erros.numeroConta)} onChange={numeroConta => setForm(atual => ({ ...atual, numeroConta }))} />
       </Campo>
     </div>
   );
