@@ -21,7 +21,7 @@ import {
   PurchasesPage,
   SalesPage,
 } from "./pages/ModulePages";
-import CompraVendaVisaoGeralPage from "./pages/CompraVendaVisaoGeralPage";
+import { COMPRA_VENDA_COMPRAS_PATH } from "./lib/compraVendaCompradores";
 import { COMPRA_VENDA_COMPRADORES_LEGADO_PATH, FINANCEIRO_PESSOAS_PATH } from "./lib/pessoasListagem";
 import NovaVendaPage from "./pages/NovaVendaPage";
 import NovaCompraPage from "./pages/NovaCompraPage";
@@ -238,7 +238,7 @@ function ProtectedRoutes() {
       <Route path="/nutricao/batidas" component={NutricaoBatidasListPage} />
 
       {/* Purchase and Sale */}
-      <Route path="/compra-venda/visao-geral" component={CompraVendaVisaoGeralPage} />
+      <Route path="/compra-venda/visao-geral" component={() => <RedirectTo to={COMPRA_VENDA_COMPRAS_PATH} />} />
       <Route path="/compra-venda/compras/nova" component={NovaCompraPage} />
       <Route path="/compra-venda/compras/:id/recebimento" component={CompraRecebimentoPage} />
       <Route path="/compra-venda/compras/:id" component={CompraDetalhePage} />

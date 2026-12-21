@@ -134,6 +134,12 @@ describe("extratoBanco", () => {
     const nucleo = readFileSync(resolve(here, "../server/financeiroNucleo.ts"), "utf8");
     expect(router).toContain("extratoBancoImportar");
     expect(router).toContain("extratoBancoPrevia");
+    expect(router).toContain("contaTemLinhasExtratoBanco");
+    expect(router).toContain("!jaTinhaExtrato && saldoNumero != null");
+    expect(router).toContain("extratoBancoNaoLancar");
+    expect(router).toContain("naoLancarLinhaExtratoBanco");
+    expect(router).toContain("extratoBancoVoltarPendente");
+    expect(router).toContain("voltarLinhaExtratoBanco");
     expect(nucleo).not.toContain("financeiro_extrato_banco");
   });
 });

@@ -69,7 +69,6 @@ export const menuItems: MenuItem[] = [
     label: "Compra e Venda",
     icon: "fd_cart",
     children: [
-      { label: "Visão Geral", icon: "", path: "/compra-venda/visao-geral" },
       { label: "Compras", icon: "", path: "/compra-venda/compras" },
       { label: "Vendas", icon: "", path: "/compra-venda/vendas" },
     ],

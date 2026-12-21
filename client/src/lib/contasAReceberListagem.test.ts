@@ -461,7 +461,16 @@ describe("contasAReceberListagem — tela, rota e ausência do legado", () => {
     expect(page).not.toContain("O recebimento é registrado no detalhe do título");
     expect(page).not.toContain("Recebimento ainda não está disponível");
     expect(page).toContain("Pesquisar descrição");
+    expect(page).toContain("VoltarConciliacao");
+    expect(page).toContain("BarraConciliacaoLupa");
+    expect(readFileSync(resolve(here, "../hooks/useConciliacaoLupa.ts"), "utf8")).toContain("extratoBancoConciliarTitulos");
+    expect(page).not.toContain("Selecione um lançamento só");
+    expect(page).toContain("modoSelecao ? null");
+    expect(page).toContain("accent-[#16A34A]");
+    expect(page).toContain('col.key !== "acoes"');
+    expect(page).not.toContain("Voltar para a conciliação");
     expect(page).toContain("Total do período");
+    expect(page).toContain("Valor buscado");
     expect(page).toContain("somarValoresLinhas(linhas)");
     expect(page).toContain("TablePaginationFooter");
     expect(page).toContain("border-t border-gray-200");
@@ -492,6 +501,10 @@ describe("contasAReceberListagem — tela, rota e ausência do legado", () => {
     expect(page).toContain("textoResumoSecundarioReceber");
     expect(page).not.toContain("Sem fazenda");
     expect(page).toContain("Resumo do Lançamento");
+    expect(page).toContain("arrow_drop_up");
+    expect(page).toContain("arrow_drop_down");
+    expect(page).toContain("setVencimentoAsc");
+    expect(pagarPage).toContain("setVencimentoAsc");
     expect(page).toContain("dataUltimoRecebimentoDaParcela");
     expect(page).not.toContain("Valor recebido");
     expect(page).not.toContain("Saldo a receber");

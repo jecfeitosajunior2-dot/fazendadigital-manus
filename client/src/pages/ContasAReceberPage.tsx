@@ -19,6 +19,9 @@ import { lancamentoPodeSerExcluido, parcelaPodeSerExcluida, parcelaTemRecebiment
 import { cn, formatCurrencyBrl } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
 import { MSG_FIN_TITULO_CANCELADO } from "@shared/financeiroNucleo";
+import { comRetornoConciliacao, diferencaConciliacao, retornoConciliacaoDaQuery } from "@/lib/caixaBancosV2";
+import { BarraConciliacaoLupa, VoltarConciliacao } from "@/components/BarraConciliacaoLupa";
+import { avisoDaSelecaoConciliacao, linhaParcialNaConciliacao, somarCaixaConciliacao, useConciliacaoLupa } from "@/hooks/useConciliacaoLupa";
 import type { TituloV2DetalheOficial, TituloV2ListaBruta } from "@/lib/contasAPagarListagem";
 import {
   FILTRO_ATIVOS,
@@ -163,6 +166,7 @@ function rotuloFiltroVencimento(filtro: FiltroVencimentoReceber): string {
 const FONTE_LISTA = "'Inter', sans-serif";
 const estiloCabecalho = { fontFamily: FONTE_LISTA, fontSize: "12px", fontWeight: 500 };
 const estiloInfo = { fontFamily: FONTE_LISTA, fontSize: "14px", fontWeight: 400 };
+const caixaSelecaoClass = "h-4 w-4 accent-[#16A34A]";
 
 const TABLE_COLUMNS = [
   { key: "vencimento", label: "Vencimento", align: "center" as const },
@@ -235,6 +239,10 @@ export default function ContasAReceberPage() {
   const { user } = useAuth();
   const [, setLocation] = useLocation();
   const search = useSearch();
+  const retornoConciliacao = retornoConciliacaoDaQuery(search);
+  const modoSelecao = Boolean(retornoConciliacao);
+  const lupa = useConciliacaoLupa(search);
+  const [marcados, setMarcados] = useState<ReadonlySet<string>>(() => new Set());
   const utils = trpc.useUtils();
   const hojeISO = formatDateInputLocal();
   const [pesquisa, setPesquisa] = useState(() => pesquisaDaQuery(search));
@@ -247,6 +255,7 @@ export default function ContasAReceberPage() {
   const [avisoExcluir, setAvisoExcluir] = useState<AvisoExcluirParcela | null>(null);
   const [pagina, setPagina] = useState(1);
   const [tamanhoPagina, setTamanhoPagina] = useState<TablePageSize>(100);
+  const [vencimentoAsc, setVencimentoAsc] = useState(true);
   const filtros = useMemo(
     () => ({ ...filtrosContasAReceberTodasDatas(hojeISO), pesquisa, fazendaId, situacao }),
     [hojeISO, pesquisa, fazendaId, situacao],
@@ -346,7 +355,7 @@ export default function ContasAReceberPage() {
     const fazenda = fazendaDaQuery(search);
     const proximaSituacao = situacaoDaQuery(search);
     const proximoFiltro = filtroDaQuery(search);
-    const destino = caminhoLista(q, proximoFiltro, fazenda, proximaSituacao);
+    const destino = comRetornoConciliacao(caminhoLista(q, proximoFiltro, fazenda, proximaSituacao), retornoConciliacaoDaQuery(search), search);
     const atual = search.startsWith("?") ? search : search ? `?${search}` : "";
     const destinoSearch = destino.includes("?") ? destino.slice(destino.indexOf("?")) : "";
     if (atual !== destinoSearch) {
@@ -361,13 +370,13 @@ export default function ContasAReceberPage() {
 
   const definirFiltroVencimento = (proximo: FiltroVencimentoReceber) => {
     setFiltroVencimento(proximo);
-    setLocation(caminhoLista(pesquisa, proximo, fazendaId, situacao), { replace: true });
+    setLocation(comRetornoConciliacao(caminhoLista(pesquisa, proximo, fazendaId, situacao), retornoConciliacao, search), { replace: true });
   };
 
   const definirFazenda = (proxima: string) => {
     const id = /^\d+$/.test(proxima) ? proxima : "";
     setFazendaId(id);
-    setLocation(caminhoLista(pesquisa, filtroVencimento, id, situacao), { replace: true });
+    setLocation(comRetornoConciliacao(caminhoLista(pesquisa, filtroVencimento, id, situacao), retornoConciliacao, search), { replace: true });
   };
 
   const abrirPainelPeriodo = () => {
@@ -386,7 +395,7 @@ export default function ContasAReceberPage() {
   };
 
   const abrirDetalhe = (linha: LinhaContasAReceber) => {
-    const qs = caminhoLista(pesquisa, filtroVencimento, fazendaId, situacao).split("?")[1] ?? "";
+    const qs = comRetornoConciliacao(caminhoLista(pesquisa, filtroVencimento, fazendaId, situacao), retornoConciliacao, search).split("?")[1] ?? "";
     if (linha.parcelaId != null) {
       setLocation(contasAReceberParcelaPath(linha.tituloId, linha.parcelaId, qs));
       return;
@@ -398,10 +407,18 @@ export default function ContasAReceberPage() {
   const definirSituacao = (proxima: string) => {
     const valor = opcoesSituacaoContasAReceber().some(opcao => opcao.value === proxima) ? proxima : FILTRO_ATIVOS;
     setSituacao(valor);
-    setLocation(caminhoLista(pesquisa, filtroVencimento, fazendaId, valor), { replace: true });
+    setLocation(comRetornoConciliacao(caminhoLista(pesquisa, filtroVencimento, fazendaId, valor), retornoConciliacao, search), { replace: true });
   };
 
-  const consultaDaLinha = () => new URLSearchParams(caminhoLista(pesquisa, filtroVencimento, fazendaId, situacao).split("?")[1] ?? "");
+  const consultaDaLinha = () => new URLSearchParams(comRetornoConciliacao(caminhoLista(pesquisa, filtroVencimento, fazendaId, situacao), retornoConciliacao, search).split("?")[1] ?? "");
+  const alternarMarca = (chave: string) => {
+    setMarcados(atual => {
+      const proximo = new Set(atual);
+      if (proximo.has(chave)) proximo.delete(chave);
+      else proximo.add(chave);
+      return proximo;
+    });
+  };
 
   const informarRecebimento = (linha: LinhaContasAReceber) => {
     if (!linhaPodeInformarRecebimento(linha)) {
@@ -556,8 +573,9 @@ export default function ContasAReceberPage() {
     return ordenarLinhasContasAReceber(
       filtrarLinhasContasAReceber(linhasDaListagemAReceber(doUsuario), filtros, hojeISO)
         .filter(linha => linhaCabeNoFiltroVencimento(linha.vencimento, filtroVencimento, hojeISO)),
+      vencimentoAsc,
     );
-  }, [detalhes, filtroVencimento, filtros, hojeISO, userId]);
+  }, [detalhes, filtroVencimento, filtros, hojeISO, userId, vencimentoAsc]);
   const recorte = useMemo(
     () => paginaDaListaReceber(linhas, pagina, tamanhoPagina),
     [linhas, pagina, tamanhoPagina],
@@ -580,6 +598,30 @@ export default function ContasAReceberPage() {
     nomesCategoriaPorId(categoriasPorTitulo[linha.tituloId] ?? [], categorias),
     clienteDaLinha(linha),
   );
+  const selecionadas = linhas.filter(linha => marcados.has(linha.key));
+  const valorSelecionado = somarCaixaConciliacao(selecionadas);
+  const diferenca = lupa.contexto ? diferencaConciliacao(lupa.contexto.valorBanco, valorSelecionado) : 0;
+  const avisoConciliacao = lupa.erro || avisoDaSelecaoConciliacao({
+    quantidade: selecionadas.length,
+    diferenca,
+    semParcela: selecionadas.some(linha => linha.parcelaId == null),
+    parcial: selecionadas.some(linha => linhaParcialNaConciliacao(linha)),
+  });
+  const conciliarSelecao = () => {
+    if (!lupa.contexto || avisoConciliacao !== "") return;
+    const parcelas = selecionadas.flatMap(linha => (
+      linha.parcelaId == null ? [] : [{ tituloId: linha.tituloId, parcelaId: linha.parcelaId }]
+    ));
+    if (parcelas.length !== selecionadas.length) return;
+    lupa.setErro("");
+    lupa.conciliar.mutate(
+      { contaId: lupa.contexto.contaId, linhaBancoId: lupa.contexto.linhaBancoId, parcelas },
+      {
+        onSuccess: () => setLocation(lupa.contexto!.retorno),
+        onError: falha => lupa.setErro(falha.message),
+      },
+    );
+  };
 
   return (
     <AppLayout>
@@ -588,32 +630,39 @@ export default function ContasAReceberPage() {
         isRefreshing={state.isRefreshing}
       />
       <div ref={containerRef}>
+        {modoSelecao ? (
+          <div className="mb-2">
+            <VoltarConciliacao onVoltar={() => setLocation(retornoConciliacao)} />
+          </div>
+        ) : null}
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h1 style={{ fontFamily: "'Inter', sans-serif", fontSize: "24px", fontWeight: 600, color: "#172033" }}>
             Contas a Receber
           </h1>
-          <div className="flex items-center gap-3 flex-wrap">
-            <label className="relative block">
-              <span className="material-icons pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-gray-400">search</span>
-              <input
-                value={pesquisa}
-                onChange={evento => setPesquisa(evento.target.value)}
-                placeholder="Pesquisar descrição"
-                aria-label="Pesquisar descrição"
-                className="min-h-[44px] w-56 rounded border border-gray-200 bg-white pl-10 pr-3 text-gray-700 outline-none focus:border-[#4ECDC4]"
-                style={{ fontFamily: "'Inter', sans-serif", fontSize: "14px", fontWeight: 400 }}
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => setLocation(caminhoNovaReceita(search))}
-              className="flex items-center justify-center gap-1 px-3 py-1.5 min-h-[44px] rounded text-white text-[11px] font-medium uppercase"
-              style={{ backgroundColor: "#4ECDC4", fontFamily: "'Inter', sans-serif", fontSize: "14px", fontWeight: 600 }}
-            >
-              <span className="material-icons text-[14px]">add</span>
-              Nova receita
-            </button>
-          </div>
+          {modoSelecao ? null : (
+            <div className="flex items-center gap-3 flex-wrap">
+              <label className="relative block">
+                <span className="material-icons pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-gray-400">search</span>
+                <input
+                  value={pesquisa}
+                  onChange={evento => setPesquisa(evento.target.value)}
+                  placeholder="Pesquisar descrição"
+                  aria-label="Pesquisar descrição"
+                  className="min-h-[44px] w-56 rounded border border-gray-200 bg-white pl-10 pr-3 text-gray-700 outline-none focus:border-[#4ECDC4]"
+                  style={{ fontFamily: "'Inter', sans-serif", fontSize: "14px", fontWeight: 400 }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setLocation(caminhoNovaReceita(search))}
+                className="flex items-center justify-center gap-1 px-3 py-1.5 min-h-[44px] rounded text-white text-[11px] font-medium uppercase"
+                style={{ backgroundColor: "#4ECDC4", fontFamily: "'Inter', sans-serif", fontSize: "14px", fontWeight: 600 }}
+              >
+                <span className="material-icons text-[14px]">add</span>
+                Nova receita
+              </button>
+            </div>
+          )}
         </div>
         <div className="mb-3 flex w-full flex-wrap items-center gap-3">
           <div className="inline-flex items-center min-h-[44px] rounded border border-gray-200 bg-white">
@@ -768,10 +817,10 @@ export default function ContasAReceberPage() {
               ))}
             </FormSelect>
           </div>
-          <p className="ml-auto flex items-baseline gap-2" aria-label="Total do período">
-            <span className="uppercase text-gray-500" style={estiloCabecalho}>Total do período</span>
+          <p className="ml-auto flex items-baseline gap-2" aria-label={modoSelecao && lupa.contexto ? "Valor buscado" : "Total do período"}>
+            <span className="uppercase text-gray-500" style={estiloCabecalho}>{modoSelecao && lupa.contexto ? "Valor buscado" : "Total do período"}</span>
             <span className="tabular-nums text-gray-800" style={{ fontFamily: "'Inter', sans-serif", fontSize: "16px", fontWeight: 600 }}>
-              {textoTotalPeriodo}
+              {modoSelecao && lupa.contexto ? formatarValorOficial(lupa.contexto.valorBanco) : textoTotalPeriodo}
             </span>
           </p>
         </div>
@@ -808,13 +857,27 @@ export default function ContasAReceberPage() {
                         key={linha.key}
                         title={(
                           <span className="inline-flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => abrirDetalhe(linha)}
-                              className="text-left text-[#0E7490] hover:underline"
-                            >
-                              {linha.descricao || "Sem resumo"}
-                            </button>
+                            {modoSelecao ? (
+                              <input
+                                type="checkbox"
+                                className={caixaSelecaoClass}
+                                checked={marcados.has(linha.key)}
+                                aria-label={`Selecionar ${linha.descricao || "lançamento"}`}
+                                onClick={evento => evento.stopPropagation()}
+                                onChange={() => alternarMarca(linha.key)}
+                              />
+                            ) : null}
+                            {modoSelecao ? (
+                              <span>{linha.descricao || "Sem resumo"}</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => abrirDetalhe(linha)}
+                                className="text-left text-[#0E7490] hover:underline"
+                              >
+                                {linha.descricao || "Sem resumo"}
+                              </button>
+                            )}
                             <ClipeAnexos arquivos={arquivosDaLinha(linha, anexosPorTitulo)} />
                           </span>
                         )}
@@ -829,7 +892,7 @@ export default function ContasAReceberPage() {
                           { label: "Recebimento", value: formatarDataRecebimento(recebimento) },
                           { label: "Total", value: formatarValorOficial(linha.valor), emphasis: true },
                         ]}
-                        actions={[
+                        actions={modoSelecao ? [] : [
                           { icon: "edit", label: "Editar", onClick: () => editarReceita(linha) },
                           { icon: "content_copy", label: "Clonar", onClick: () => { void clonarReceita(linha); } },
                           ...(linhaPodeInformarRecebimento(linha)
@@ -852,19 +915,42 @@ export default function ContasAReceberPage() {
               <div className="hidden lg:block overflow-x-auto">
                   <table className="w-full min-w-[860px] table-fixed border-collapse">
                     <colgroup>
+                      {modoSelecao ? <col style={{ width: "4%" }} /> : null}
                       <col style={{ width: "14%" }} />
                       <col style={{ width: "14%" }} />
                       <col style={{ width: "28%" }} />
                       <col style={{ width: "14%" }} />
                       <col style={{ width: "12%" }} />
                       <col style={{ width: "6%" }} />
-                      <col style={{ width: "12%" }} />
+                      {modoSelecao ? null : <col style={{ width: "12%" }} />}
                     </colgroup>
                     <thead className="bg-gray-50 border-b border-gray-200">
                       <tr>
-                        {TABLE_COLUMNS.map(col => (
+                        {modoSelecao ? (
+                          <th className="px-3 py-2 text-center">
+                            <input
+                              type="checkbox"
+                              className={caixaSelecaoClass}
+                              checked={linhasDaPagina.length > 0 && linhasDaPagina.every(linha => marcados.has(linha.key))}
+                              aria-label="Selecionar os lançamentos desta página"
+                              onChange={() => {
+                                const todos = linhasDaPagina.length > 0 && linhasDaPagina.every(linha => marcados.has(linha.key));
+                                setMarcados(atual => {
+                                  const proximo = new Set(atual);
+                                  for (const linha of linhasDaPagina) {
+                                    if (todos) proximo.delete(linha.key);
+                                    else proximo.add(linha.key);
+                                  }
+                                  return proximo;
+                                });
+                              }}
+                            />
+                          </th>
+                        ) : null}
+                        {TABLE_COLUMNS.filter(col => !modoSelecao || col.key !== "acoes").map(col => (
                           <th
                             key={col.key}
+                            aria-sort={col.key === "vencimento" ? (vencimentoAsc ? "ascending" : "descending") : undefined}
                             className={cn(
                               "px-3 py-2 align-middle text-gray-500 uppercase whitespace-nowrap",
                               col.align === "center" && "text-center",
@@ -873,7 +959,23 @@ export default function ContasAReceberPage() {
                             )}
                             style={estiloCabecalho}
                           >
-                            {col.key === "anexo" ? <span className="sr-only">Anexo</span> : col.label}
+                            {col.key === "vencimento" ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setVencimentoAsc(atual => !atual);
+                                  setPagina(1);
+                                }}
+                                className="inline-flex items-center justify-center gap-0.5 uppercase text-gray-500"
+                                style={estiloCabecalho}
+                                aria-label={vencimentoAsc ? "Mostrar o vencimento mais recente primeiro" : "Mostrar o vencimento mais antigo primeiro"}
+                              >
+                                {col.label}
+                                <span className="material-icons text-[14px] leading-none text-gray-600" aria-hidden>
+                                  {vencimentoAsc ? "arrow_drop_up" : "arrow_drop_down"}
+                                </span>
+                              </button>
+                            ) : col.key === "anexo" ? <span className="sr-only">Anexo</span> : col.label}
                           </th>
                         ))}
                       </tr>
@@ -906,6 +1008,17 @@ export default function ContasAReceberPage() {
                             key={linha.key}
                             className="border-t border-gray-50 hover:bg-gray-50/50"
                           >
+                            {modoSelecao ? (
+                              <td className="px-3 py-2 text-center">
+                                <input
+                                  type="checkbox"
+                                  className={caixaSelecaoClass}
+                                  checked={marcados.has(linha.key)}
+                                  aria-label={`Selecionar ${linha.descricao || "lançamento"}`}
+                                  onChange={() => alternarMarca(linha.key)}
+                                />
+                              </td>
+                            ) : null}
                             <td className={cn("px-3 py-2 text-center tabular-nums text-gray-700", vencida && "text-red-700 font-medium")} style={estiloInfo}>
                               {formatarVencimentoLinha(linha.vencimento)}
                             </td>
@@ -913,13 +1026,17 @@ export default function ContasAReceberPage() {
                               {formatarDataRecebimento(recebimento)}
                             </td>
                             <td className="px-3 py-2 text-gray-700" style={estiloInfo}>
-                              <button
-                                type="button"
-                                onClick={() => abrirDetalhe(linha)}
-                                className="block max-w-full truncate text-left text-[#0E7490] hover:underline"
-                              >
-                                {linha.descricao || "—"}
-                              </button>
+                              {modoSelecao ? (
+                                <span className="block max-w-full truncate">{linha.descricao || "—"}</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => abrirDetalhe(linha)}
+                                  className="block max-w-full truncate text-left text-[#0E7490] hover:underline"
+                                >
+                                  {linha.descricao || "—"}
+                                </button>
+                              )}
                               {resumo ? (
                                 <div className="truncate text-[12px] text-gray-500">{resumo}</div>
                               ) : null}
@@ -935,19 +1052,21 @@ export default function ContasAReceberPage() {
                             <td className="px-3 py-2 text-center">
                               <ClipeAnexos arquivos={arquivosDaLinha(linha, anexosPorTitulo)} />
                             </td>
-                            <td className="px-3 py-2 text-center">
-                              <AcoesReceber
-                                resumo={linha.descricao}
-                                podeReceber={linhaPodeInformarRecebimento(linha)}
-                                podeExcluir={!parcelaTemRecebimento(linha)}
-                                podeExcluirLancamento={podeExcluirLancamentoDaLinha(linha)}
-                                onEditar={() => editarReceita(linha)}
-                                onClonar={() => { void clonarReceita(linha); }}
-                                onReceber={() => informarRecebimento(linha)}
-                                onExcluir={() => abrirExclusao(linha)}
-                                onExcluirLancamento={() => abrirExclusaoLancamento(linha)}
-                              />
-                            </td>
+                            {modoSelecao ? null : (
+                              <td className="px-3 py-2 text-center">
+                                <AcoesReceber
+                                  resumo={linha.descricao}
+                                  podeReceber={linhaPodeInformarRecebimento(linha)}
+                                  podeExcluir={!parcelaTemRecebimento(linha)}
+                                  podeExcluirLancamento={podeExcluirLancamentoDaLinha(linha)}
+                                  onEditar={() => editarReceita(linha)}
+                                  onClonar={() => { void clonarReceita(linha); }}
+                                  onReceber={() => informarRecebimento(linha)}
+                                  onExcluir={() => abrirExclusao(linha)}
+                                  onExcluirLancamento={() => abrirExclusaoLancamento(linha)}
+                                />
+                              </td>
+                            )}
                           </tr>
                         );
                       })}
@@ -974,6 +1093,17 @@ export default function ContasAReceberPage() {
           )}
         </div>
       </div>
+      {modoSelecao && lupa.contexto && marcados.size > 0 ? (
+        <BarraConciliacaoLupa
+          valorBanco={lupa.contexto.valorBanco}
+          valorSelecionado={valorSelecionado}
+          diferenca={diferenca}
+          aviso={avisoConciliacao}
+          conciliando={lupa.conciliando}
+          podeConciliar={avisoConciliacao === ""}
+          onConciliar={conciliarSelecao}
+        />
+      ) : null}
       <ParcelaReceberAvisos
         aviso={avisoExcluir}
         enviando={excluirParcela.isPending || excluirLancamento.isPending}

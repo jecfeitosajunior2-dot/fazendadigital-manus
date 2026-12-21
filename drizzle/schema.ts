@@ -1,4 +1,4 @@
-import { mysqlTable, int, varchar, text, decimal, date, timestamp, boolean, mysqlEnum, uniqueIndex, index } from "drizzle-orm/mysql-core";
+import { mysqlTable, int, varchar, text, decimal, date, timestamp, boolean, mysqlEnum, uniqueIndex, index, primaryKey } from "drizzle-orm/mysql-core";
 
 // Users table
 export const users = mysqlTable("users", {
@@ -1447,11 +1447,23 @@ export const financeiroExtratoBanco = mysqlTable("financeiro_extrato_banco", {
   descricao: varchar("descricao", { length: 255 }).notNull(),
   chave: varchar("chave", { length: 16 }).notNull(),
   movimentoId: int("movimento_id"),
+  ignorada: boolean("ignorada").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
 }, table => ({
   chaveUq: uniqueIndex("financeiro_extrato_banco_chave_uq").on(table.userId, table.contaId, table.chave),
   contaIdx: index("financeiro_extrato_banco_conta_idx").on(table.contaId, table.dataMovimento, table.id),
   movimentoUq: uniqueIndex("financeiro_extrato_banco_mov_uq").on(table.movimentoId),
+}));
+
+export const financeiroExtratoBancoMovimentos = mysqlTable("financeiro_extrato_banco_movimentos", {
+  linhaBancoId: int("linha_banco_id").notNull(),
+  movimentoId: int("movimento_id").notNull(),
+  userId: int("user_id").notNull(),
+  contaId: int("conta_id").notNull(),
+}, table => ({
+  pk: primaryKey({ columns: [table.linhaBancoId, table.movimentoId] }),
+  movimentoUq: uniqueIndex("financeiro_extrato_banco_movimentos_mov_uq").on(table.movimentoId),
+  contaIdx: index("financeiro_extrato_banco_movimentos_conta_idx").on(table.userId, table.contaId),
 }));
 
 export const financeiroApropriacoes = mysqlTable("financeiro_apropriacoes", {

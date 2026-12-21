@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { MANEJO_REPRODUTIVO_PATH } from "@/const";
 import { menuItems } from "./data";
+
+const app = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../App.tsx"), "utf8");
 
 function findMenuGroup(label: string) {
   return menuItems.find(item => item.label === label);
@@ -61,13 +66,20 @@ describe("rotas oficiais — manejo reprodutivo e estoque", () => {
 });
 
 describe("menu lateral — Compra e Venda", () => {
-  it("mantém apenas Visão Geral, Compras e Vendas", () => {
-    expect(childLabels("Compra e Venda")).toEqual(["Visão Geral", "Compras", "Vendas"]);
+  it("mantém apenas Compras e Vendas", () => {
+    expect(childLabels("Compra e Venda")).toEqual(["Compras", "Vendas"]);
     expect(childPaths("Compra e Venda")).toEqual([
-      "/compra-venda/visao-geral",
       "/compra-venda/compras",
       "/compra-venda/vendas",
     ]);
+    expect(childLabels("Compra e Venda")).not.toContain("Visão Geral");
+    expect(childPaths("Compra e Venda")).not.toContain("/compra-venda/visao-geral");
+  });
+
+  it("a Visão Geral antiga vai para a lista de Compras", () => {
+    expect(app).toContain('path="/compra-venda/visao-geral"');
+    expect(app).toContain("RedirectTo to={COMPRA_VENDA_COMPRAS_PATH}");
+    expect(app).not.toContain("component={CompraVendaVisaoGeralPage}");
   });
 
   it("não adiciona Compradores na sidebar nem em Cadastros", () => {

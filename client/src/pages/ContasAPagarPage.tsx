@@ -19,6 +19,9 @@ import { lancamentoPodeSerExcluido, parcelaPodeSerExcluida, parcelaTemRecebiment
 import { cn, formatCurrencyBrl } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
 import { FINANCEIRO_CONTAS_V2_PATH, MSG_SEM_CONTA_V2_ATIVA, deveOrientarCadastroContaV2, type ContaFinanceiraV2Oficial } from "@/lib/contasFinanceirasV2";
+import { comRetornoConciliacao, diferencaConciliacao, retornoConciliacaoDaQuery } from "@/lib/caixaBancosV2";
+import { BarraConciliacaoLupa, VoltarConciliacao } from "@/components/BarraConciliacaoLupa";
+import { avisoDaSelecaoConciliacao, linhaParcialNaConciliacao, somarCaixaConciliacao, useConciliacaoLupa } from "@/hooks/useConciliacaoLupa";
 import {
   FILTRO_ATIVOS,
   FILTRO_TODOS,
@@ -75,6 +78,7 @@ const FONTE_LISTA = "'Inter', sans-serif";
 const estiloCabecalho = { fontFamily: FONTE_LISTA, fontSize: "12px", fontWeight: 500 };
 const estiloInfo = { fontFamily: FONTE_LISTA, fontSize: "14px", fontWeight: 400 };
 const listControlClass = "h-11 min-h-[44px] text-[14px]";
+const caixaSelecaoClass = "h-4 w-4 accent-[#16A34A]";
 
 const TABLE_COLUMNS = [
   { key: "vencimento", label: "Vencimento", align: "center" as const },
@@ -249,6 +253,10 @@ export default function ContasAPagarPage() {
   const { user } = useAuth();
   const [, setLocation] = useLocation();
   const search = useSearch();
+  const retornoConciliacao = retornoConciliacaoDaQuery(search);
+  const modoSelecao = Boolean(retornoConciliacao);
+  const lupa = useConciliacaoLupa(search);
+  const [marcados, setMarcados] = useState<ReadonlySet<string>>(() => new Set());
   const utils = trpc.useUtils();
   const hojeISO = formatDateInputLocal();
   const [filtros, setFiltros] = useState(() => filtrosContasAPagarDaQuery(search, hojeISO));
@@ -258,6 +266,7 @@ export default function ContasAPagarPage() {
   const [rascunhoAte, setRascunhoAte] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<TablePageSize>(25);
+  const [vencimentoAsc, setVencimentoAsc] = useState(true);
   const [detalhes, setDetalhes] = useState<TituloV2DetalheOficial[] | null>(null);
   const [categoriasPorTitulo, setCategoriasPorTitulo] = useState<Record<number, number[]>>({});
   const [pagamentos, setPagamentos] = useState<Record<number, EventoHistoricoPagamentoOficial[]>>({});
@@ -352,7 +361,7 @@ export default function ContasAPagarPage() {
   useEffect(() => {
     const next = filtrosContasAPagarDaQuery(search, hojeISO);
     const proximoFiltro = filtroDaQuery(search);
-    const destino = caminhoListaPagar({ ...next, periodo: { tipo: "todas" } }, proximoFiltro);
+    const destino = comRetornoConciliacao(caminhoListaPagar({ ...next, periodo: { tipo: "todas" } }, proximoFiltro), retornoConciliacaoDaQuery(search), search);
     const atual = search.startsWith("?") ? search : search ? `?${search}` : "";
     const destinoSearch = destino.includes("?") ? destino.slice(destino.indexOf("?")) : "";
     if (atual !== destinoSearch) {
@@ -370,12 +379,12 @@ export default function ContasAPagarPage() {
   const atualizarFiltro = (patch: Partial<FiltrosContasAPagar>) => {
     const next = { ...filtros, ...patch, periodo: { tipo: "todas" as const } };
     setFiltros(next);
-    setLocation(caminhoListaPagar(next, filtroVencimento), { replace: true });
+    setLocation(comRetornoConciliacao(caminhoListaPagar(next, filtroVencimento), retornoConciliacao, search), { replace: true });
   };
 
   const definirFiltroVencimento = (proximo: FiltroVencimentoReceber) => {
     setFiltroVencimento(proximo);
-    setLocation(caminhoListaPagar(filtros, proximo), { replace: true });
+    setLocation(comRetornoConciliacao(caminhoListaPagar(filtros, proximo), retornoConciliacao, search), { replace: true });
   };
 
   const abrirPainelPeriodo = () => {
@@ -393,7 +402,15 @@ export default function ContasAPagarPage() {
     setPainelPeriodoAberto(false);
   };
 
-  const consultaDaLinha = () => new URLSearchParams(caminhoListaPagar(filtros, filtroVencimento).split("?")[1] ?? "");
+  const consultaDaLinha = () => new URLSearchParams(comRetornoConciliacao(caminhoListaPagar(filtros, filtroVencimento), retornoConciliacao, search).split("?")[1] ?? "");
+  const alternarMarca = (chave: string) => {
+    setMarcados(atual => {
+      const proximo = new Set(atual);
+      if (proximo.has(chave)) proximo.delete(chave);
+      else proximo.add(chave);
+      return proximo;
+    });
+  };
 
   const abrirLeitura = (linha: LinhaContasAPagar) => {
     const qs = consultaDaLinha().toString();
@@ -560,8 +577,9 @@ export default function ContasAPagarPage() {
     return ordenarLinhasContasAPagar(
       filtrarLinhasContasAPagar(linhasDaListagemAPagar(doUsuario), { ...filtros, periodo: { tipo: "todas" } }, hojeISO)
         .filter(linha => linhaCabeNoFiltroVencimento(linha.vencimento, filtroVencimento, hojeISO)),
+      vencimentoAsc,
     );
-  }, [detalhes, filtroVencimento, filtros, hojeISO, userId]);
+  }, [detalhes, filtroVencimento, filtros, hojeISO, userId, vencimentoAsc]);
 
   const pageItems = paginarContasAPagar(linhas, page, pageSize);
   const loading = listQuery.isLoading || detalheLoading || (listQuery.isSuccess && detalhes === null && !detalheErro);
@@ -575,6 +593,30 @@ export default function ContasAPagarPage() {
     erro: Boolean(contasV2.error),
     contas: contasV2.data as ContaFinanceiraV2Oficial[] | undefined,
   });
+  const selecionadas = linhas.filter(linha => marcados.has(linha.key));
+  const valorSelecionado = somarCaixaConciliacao(selecionadas);
+  const diferenca = lupa.contexto ? diferencaConciliacao(lupa.contexto.valorBanco, valorSelecionado) : 0;
+  const avisoConciliacao = lupa.erro || avisoDaSelecaoConciliacao({
+    quantidade: selecionadas.length,
+    diferenca,
+    semParcela: selecionadas.some(linha => linha.parcelaId == null),
+    parcial: selecionadas.some(linha => linhaParcialNaConciliacao(linha)),
+  });
+  const conciliarSelecao = () => {
+    if (!lupa.contexto || avisoConciliacao !== "") return;
+    const parcelas = selecionadas.flatMap(linha => (
+      linha.parcelaId == null ? [] : [{ tituloId: linha.tituloId, parcelaId: linha.parcelaId }]
+    ));
+    if (parcelas.length !== selecionadas.length) return;
+    lupa.setErro("");
+    lupa.conciliar.mutate(
+      { contaId: lupa.contexto.contaId, linhaBancoId: lupa.contexto.linhaBancoId, parcelas },
+      {
+        onSuccess: () => setLocation(lupa.contexto!.retorno),
+        onError: falha => lupa.setErro(falha.message),
+      },
+    );
+  };
 
   return (
     <AppLayout>
@@ -583,32 +625,39 @@ export default function ContasAPagarPage() {
         isRefreshing={state.isRefreshing}
       />
       <div ref={containerRef}>
+        {modoSelecao ? (
+          <div className="mb-2">
+            <VoltarConciliacao onVoltar={() => setLocation(retornoConciliacao)} />
+          </div>
+        ) : null}
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h1 style={{ fontFamily: FONTE_LISTA, fontSize: "24px", fontWeight: 600, color: "#172033" }}>
             Contas a Pagar
           </h1>
-          <div className="flex items-center gap-3 flex-wrap">
-            <label className="relative block">
-              <span className="material-icons pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-gray-400">search</span>
-              <input
-                value={filtros.pesquisa}
-                onChange={evento => atualizarFiltro({ pesquisa: evento.target.value })}
-                placeholder="Pesquisar"
-                aria-label="Pesquisar"
-                className="min-h-[44px] w-56 rounded border border-gray-200 bg-white pl-10 pr-3 text-gray-700 outline-none focus:border-[#4ECDC4]"
-                style={estiloInfo}
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => setLocation(caminhoNovaDespesa(search))}
-              className="flex items-center justify-center gap-1 px-3 py-1.5 min-h-[44px] rounded text-white text-[11px] font-medium uppercase"
-              style={{ backgroundColor: "#4ECDC4", fontFamily: FONTE_LISTA, fontSize: "14px", fontWeight: 600 }}
-            >
-              <span className="material-icons text-[14px]">add</span>
-              Nova despesa
-            </button>
-          </div>
+          {modoSelecao ? null : (
+            <div className="flex items-center gap-3 flex-wrap">
+              <label className="relative block">
+                <span className="material-icons pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-gray-400">search</span>
+                <input
+                  value={filtros.pesquisa}
+                  onChange={evento => atualizarFiltro({ pesquisa: evento.target.value })}
+                  placeholder="Pesquisar"
+                  aria-label="Pesquisar"
+                  className="min-h-[44px] w-56 rounded border border-gray-200 bg-white pl-10 pr-3 text-gray-700 outline-none focus:border-[#4ECDC4]"
+                  style={estiloInfo}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setLocation(caminhoNovaDespesa(search))}
+                className="flex items-center justify-center gap-1 px-3 py-1.5 min-h-[44px] rounded text-white text-[11px] font-medium uppercase"
+                style={{ backgroundColor: "#4ECDC4", fontFamily: FONTE_LISTA, fontSize: "14px", fontWeight: 600 }}
+              >
+                <span className="material-icons text-[14px]">add</span>
+                Nova despesa
+              </button>
+            </div>
+          )}
         </div>
 
         {orientarContaV2 ? (
@@ -764,10 +813,10 @@ export default function ContasAPagarPage() {
                 </FormSelect>
               </div>
             </div>
-            <p className="ml-auto flex items-baseline gap-2" aria-label="Total do período">
-              <span className="uppercase text-gray-500" style={estiloCabecalho}>Total do período</span>
+            <p className="ml-auto flex items-baseline gap-2" aria-label={modoSelecao && lupa.contexto ? "Valor buscado" : "Total do período"}>
+              <span className="uppercase text-gray-500" style={estiloCabecalho}>{modoSelecao && lupa.contexto ? "Valor buscado" : "Total do período"}</span>
               <span className="tabular-nums text-gray-800" style={{ fontFamily: FONTE_LISTA, fontSize: "16px", fontWeight: 600 }}>
-                {formatarValorOficial(somarValoresLinhas(linhas))}
+                {modoSelecao && lupa.contexto ? formatarValorOficial(lupa.contexto.valorBanco) : formatarValorOficial(somarValoresLinhas(linhas))}
               </span>
             </p>
           </div>
@@ -800,9 +849,19 @@ export default function ContasAPagarPage() {
                     {pageItems.map(linha => (
                       <MobileCard
                         key={linha.key}
-                        onClick={() => abrirLeitura(linha)}
+                        onClick={modoSelecao ? undefined : () => abrirLeitura(linha)}
                         title={(
                           <span className="inline-flex items-center gap-2">
+                            {modoSelecao ? (
+                              <input
+                                type="checkbox"
+                                className={caixaSelecaoClass}
+                                checked={marcados.has(linha.key)}
+                                aria-label={`Selecionar ${tituloResumoLinha(linha)}`}
+                                onClick={evento => evento.stopPropagation()}
+                                onChange={() => alternarMarca(linha.key)}
+                              />
+                            ) : null}
                             {tituloResumoLinha(linha)}
                             <ClipeAnexos arquivos={arquivosDaLinha(linha, anexosPorTitulo)} />
                           </span>
@@ -821,7 +880,7 @@ export default function ContasAPagarPage() {
                           })() },
                           { label: "Total", value: formatarValorOficial(linha.valor), emphasis: true },
                         ]}
-                        actions={[
+                        actions={modoSelecao ? [] : [
                           { icon: "edit", label: "Editar", onClick: () => editarDespesa(linha) },
                           { icon: "content_copy", label: "Clonar", onClick: () => { void clonarDespesa(linha); } },
                           ...(acoesDaLinha(linha).podePagar
@@ -852,19 +911,42 @@ export default function ContasAPagarPage() {
               <div className="hidden lg:block overflow-x-auto">
                   <table className="w-full min-w-[860px] table-fixed border-collapse">
                     <colgroup>
+                      {modoSelecao ? <col style={{ width: "4%" }} /> : null}
                       <col style={{ width: "14%" }} />
                       <col style={{ width: "14%" }} />
                       <col style={{ width: "28%" }} />
                       <col style={{ width: "14%" }} />
                       <col style={{ width: "12%" }} />
                       <col style={{ width: "6%" }} />
-                      <col style={{ width: "12%" }} />
+                      {modoSelecao ? null : <col style={{ width: "12%" }} />}
                     </colgroup>
                     <thead className="bg-gray-50 border-b border-gray-200">
                       <tr>
-                        {TABLE_COLUMNS.map(col => (
+                        {modoSelecao ? (
+                          <th className="px-3 py-2 text-center">
+                            <input
+                              type="checkbox"
+                              className={caixaSelecaoClass}
+                              checked={pageItems.length > 0 && pageItems.every(linha => marcados.has(linha.key))}
+                              aria-label="Selecionar os lançamentos desta página"
+                              onChange={() => {
+                                const todos = pageItems.length > 0 && pageItems.every(linha => marcados.has(linha.key));
+                                setMarcados(atual => {
+                                  const proximo = new Set(atual);
+                                  for (const linha of pageItems) {
+                                    if (todos) proximo.delete(linha.key);
+                                    else proximo.add(linha.key);
+                                  }
+                                  return proximo;
+                                });
+                              }}
+                            />
+                          </th>
+                        ) : null}
+                        {TABLE_COLUMNS.filter(col => !modoSelecao || col.key !== "acoes").map(col => (
                           <th
                             key={col.key}
+                            aria-sort={col.key === "vencimento" ? (vencimentoAsc ? "ascending" : "descending") : undefined}
                             className={cn(
                               "px-3 py-2 align-middle text-gray-500 uppercase whitespace-nowrap",
                               col.align === "center" && "text-center",
@@ -873,7 +955,23 @@ export default function ContasAPagarPage() {
                             )}
                             style={estiloCabecalho}
                           >
-                            {col.key === "anexo" ? <span className="sr-only">Anexo</span> : col.label}
+                            {col.key === "vencimento" ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setVencimentoAsc(atual => !atual);
+                                  setPage(1);
+                                }}
+                                className="inline-flex items-center justify-center gap-0.5 uppercase text-gray-500"
+                                style={estiloCabecalho}
+                                aria-label={vencimentoAsc ? "Mostrar o vencimento mais recente primeiro" : "Mostrar o vencimento mais antigo primeiro"}
+                              >
+                                {col.label}
+                                <span className="material-icons text-[14px] leading-none text-gray-600" aria-hidden>
+                                  {vencimentoAsc ? "arrow_drop_up" : "arrow_drop_down"}
+                                </span>
+                              </button>
+                            ) : col.key === "anexo" ? <span className="sr-only">Anexo</span> : col.label}
                           </th>
                         ))}
                       </tr>
@@ -899,6 +997,17 @@ export default function ContasAPagarPage() {
                         const pagamento = dataUltimoPagamentoDaParcela(pagamentos[linha.tituloId] ?? [], linha.parcelaId);
                         return (
                           <tr key={linha.key} className="border-t border-gray-50 hover:bg-gray-50/50">
+                            {modoSelecao ? (
+                              <td className="px-3 py-2 text-center">
+                                <input
+                                  type="checkbox"
+                                  className={caixaSelecaoClass}
+                                  checked={marcados.has(linha.key)}
+                                  aria-label={`Selecionar ${tituloResumoLinha(linha)}`}
+                                  onChange={() => alternarMarca(linha.key)}
+                                />
+                              </td>
+                            ) : null}
                             <td className={cn("px-3 py-2 text-center tabular-nums text-gray-700", vencida && "text-red-700 font-medium")} style={estiloInfo}>
                               {formatarVencimentoLinha(linha.vencimento)}
                             </td>
@@ -906,13 +1015,17 @@ export default function ContasAPagarPage() {
                               {pagamento ? formatDateBR(pagamento) : "—"}
                             </td>
                             <td className="px-3 py-2 text-gray-700" style={estiloInfo}>
-                              <button
-                                type="button"
-                                onClick={() => abrirLeitura(linha)}
-                                className="block max-w-full truncate text-left text-[#0E7490] hover:underline"
-                              >
-                                {tituloResumoLinha(linha)}
-                              </button>
+                              {modoSelecao ? (
+                                <span className="block max-w-full truncate">{tituloResumoLinha(linha)}</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => abrirLeitura(linha)}
+                                  className="block max-w-full truncate text-left text-[#0E7490] hover:underline"
+                                >
+                                  {tituloResumoLinha(linha)}
+                                </button>
+                              )}
                               {secundario ? (
                                 <div className="truncate text-[12px] text-gray-500">{secundario}</div>
                               ) : null}
@@ -928,19 +1041,21 @@ export default function ContasAPagarPage() {
                             <td className="px-3 py-2 text-center">
                               <ClipeAnexos arquivos={arquivosDaLinha(linha, anexosPorTitulo)} />
                             </td>
-                            <td className="px-3 py-2 text-center">
-                              <AcoesPagar
-                                resumo={tituloResumoLinha(linha)}
-                                podePagar={acoesDaLinha(linha).podePagar}
-                                podeExcluir={acoesDaLinha(linha).podeExcluir}
-                                podeExcluirLancamento={acoesDaLinha(linha).podeExcluirLancamento}
-                                onEditar={() => editarDespesa(linha)}
-                                onClonar={() => { void clonarDespesa(linha); }}
-                                onPagar={() => registrarPagamento(linha)}
-                                onExcluir={() => abrirExclusao(linha)}
-                                onExcluirLancamento={() => abrirExclusaoLancamento(linha)}
-                              />
-                            </td>
+                            {modoSelecao ? null : (
+                              <td className="px-3 py-2 text-center">
+                                <AcoesPagar
+                                  resumo={tituloResumoLinha(linha)}
+                                  podePagar={acoesDaLinha(linha).podePagar}
+                                  podeExcluir={acoesDaLinha(linha).podeExcluir}
+                                  podeExcluirLancamento={acoesDaLinha(linha).podeExcluirLancamento}
+                                  onEditar={() => editarDespesa(linha)}
+                                  onClonar={() => { void clonarDespesa(linha); }}
+                                  onPagar={() => registrarPagamento(linha)}
+                                  onExcluir={() => abrirExclusao(linha)}
+                                  onExcluirLancamento={() => abrirExclusaoLancamento(linha)}
+                                />
+                              </td>
+                            )}
                           </tr>
                         );
                       })}
@@ -964,6 +1079,17 @@ export default function ContasAPagarPage() {
           )}
         </div>
       </div>
+      {modoSelecao && lupa.contexto && marcados.size > 0 ? (
+        <BarraConciliacaoLupa
+          valorBanco={lupa.contexto.valorBanco}
+          valorSelecionado={valorSelecionado}
+          diferenca={diferenca}
+          aviso={avisoConciliacao}
+          conciliando={lupa.conciliando}
+          podeConciliar={avisoConciliacao === ""}
+          onConciliar={conciliarSelecao}
+        />
+      ) : null}
       <ParcelaReceberAvisos
         aviso={avisoExcluir}
         enviando={excluirParcela.isPending || excluirLancamento.isPending}

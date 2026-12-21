@@ -400,6 +400,7 @@ describe("contasAPagarListagem — filtros e isolamento", () => {
   it("ordena por vencimento e pagina sem duplicar linhas", () => {
     const ordenadas = ordenarLinhasContasAPagar(linhas);
     expect(ordenadas.map(l => l.tituloId)).toEqual([3, 1, 2]);
+    expect(ordenarLinhasContasAPagar(linhas, false).map(l => l.tituloId)).toEqual([2, 1, 3]);
     expect(paginarContasAPagar(ordenadas, 2, 1).map(l => l.tituloId)).toEqual([1]);
   });
 });
@@ -561,7 +562,21 @@ describe("contasAPagarListagem — tela, rota e compatibilidade", () => {
     expect(page).toContain("textoResumoSecundarioReceber");
     expect(page).toContain("contasAPagarParcelaPath");
     expect(page).toContain('label: "Pagamento"');
-    expect(page.split("<col ").length - 1).toBe(7);
+    expect(page).toContain("arrow_drop_up");
+    expect(page).toContain("arrow_drop_down");
+    expect(page).toContain("setVencimentoAsc");
+    expect(page.split("<col ").length - 1).toBe(8);
+    expect(page).toContain("modoSelecao");
+    expect(page).toContain("VoltarConciliacao");
+    expect(page).toContain("BarraConciliacaoLupa");
+    expect(page).toContain("Valor buscado");
+    expect(page).toContain("Total do período");
+    expect(readFileSync(resolve(here, "../hooks/useConciliacaoLupa.ts"), "utf8")).toContain("extratoBancoConciliarTitulos");
+    expect(page).not.toContain("Selecione um lançamento só");
+    expect(page).toContain("modoSelecao ? null");
+    expect(page).toContain("accent-[#16A34A]");
+    expect(page).toContain('col.key !== "acoes"');
+    expect(page).not.toContain("Voltar para a conciliação");
     expect(page).toContain('width: "28%"');
     expect(page).not.toContain('width: "40%"');
     expect(page).not.toContain("Todos os fornecedores");

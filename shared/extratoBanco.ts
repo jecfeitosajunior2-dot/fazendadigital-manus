@@ -8,6 +8,8 @@ export const MSG_EXTRATO_BANCO_PENDENTE_VAZIO = "Nenhuma conciliação pendente 
 export const MSG_EXTRATO_BANCO_SEM_PAR = "Nenhum lançamento do sistema com esse valor.";
 export const MSG_EXTRATO_BANCO_PAR = "Esse par não confere em valor, direção ou data.";
 export const MSG_EXTRATO_BANCO_JA_LIGADO = "Esse lançamento já está conciliado.";
+export const MSG_EXTRATO_BANCO_NAO_LANCAR = "Essa linha do banco não pode ficar de fora.";
+export const MSG_EXTRATO_BANCO_VOLTAR = "Essa linha do banco não pode voltar para as pendentes.";
 
 export type DirecaoExtratoBanco = "entrada" | "saida";
 export type SituacaoContaArquivo = "confere" | "diverge" | "sem_numero";

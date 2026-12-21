@@ -1416,6 +1416,9 @@ describe("financeiroNucleo — Caixa e Bancos 4.2", () => {
     expect(extrato.movimentos.every(m => m.contaId === a.id && m.userId === 10)).toBe(true);
     expect(extrato.movimentos.map(m => m.dataMovimento)).toEqual(["2026-03-02", "2026-03-10"]);
     expect(extrato.movimentos.every(m => m.direcao === "saida")).toBe(true);
+    expect(extrato.movimentos.every(m => m.contaContraparteId === b.id)).toBe(true);
+    const extratoDestino = await svc.extrato(10, b.id, "2026-03-01", "2026-03-31");
+    expect(extratoDestino.movimentos.every(m => m.contaContraparteId === a.id)).toBe(true);
     await expect(svc.extrato(99, a.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
@@ -1430,6 +1433,8 @@ describe("financeiroNucleo — Caixa e Bancos 4.2", () => {
       contaOrigemId: a.id, contaDestinoId: b.id, dataTransferencia: "2026-03-01", valor: 200, idempotencyKey: "tr-ok",
     });
     expect(store.movimentos.filter(m => m.transferenciaId === ok.id)).toHaveLength(2);
+    expect(ok.movimentoOrigemId).toBe(store.movimentos.find(m => m.transferenciaId === ok.id && m.contaId === a.id)?.id);
+    expect(ok.movimentoDestinoId).toBe(store.movimentos.find(m => m.transferenciaId === ok.id && m.contaId === b.id)?.id);
     await expect(svc.criarTransferencia(10, {
       contaOrigemId: a.id, contaDestinoId: a.id, dataTransferencia: "2026-03-01", valor: 10, idempotencyKey: "tr-same",
     })).rejects.toMatchObject({ message: MSG_FIN_TRANSFERENCIA_MESMA_CONTA });

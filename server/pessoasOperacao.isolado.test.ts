@@ -237,7 +237,9 @@ describe("pessoas no MySQL descartável", () => {
     expect(pessoa[0]?.id).toBe(40);
     expect(compra[0]?.fornecedorId).toBe(40);
 
-    const livre = await pessoasOperacao.criar(sessao(1), { nome: "Sem vinculo", tipo: "funcionario" });
+    await expect(pessoasOperacao.criar(sessao(1), { nome: "Sem documento", tipo: "funcionario" }))
+      .rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const livre = await pessoasOperacao.criar(sessao(1), { nome: "Sem vinculo", tipo: "funcionario", documento: "39053344705" });
     const conferencia = await pessoasOperacao.conferirExclusao(sessao(1), livre.id);
     expect(conferencia.canDelete).toBe(true);
     await pessoasOperacao.excluir(sessao(1), livre.id);

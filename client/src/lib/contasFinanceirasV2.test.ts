@@ -236,7 +236,8 @@ describe("contasFinanceirasV2 — tela e separação do legado", () => {
     expect(page).toContain("contasReativar");
     expect(cadastro).toContain("contasUpdate");
     expect(extratoPage).toContain("movimentosExtrato");
-    expect(page).toContain("transferenciaCreate");
+    expect(page).not.toContain("transferenciaCreate");
+    expect(extratoPage).toContain("transferenciaCreate");
     expect(page).not.toContain("deleteConta");
     expect(page).not.toContain("trpc.financeiro.");
   });

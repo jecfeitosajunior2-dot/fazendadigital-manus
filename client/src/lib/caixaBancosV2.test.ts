@@ -14,6 +14,18 @@ import {
   PREFIXO_CHAVE_TRANSFERENCIA,
   contaVisivelNaFazenda,
   contasParaListagemCaixa,
+  contasParaTransferenciaNaFazenda,
+  caminhoCadastroParceiroDaConciliacao,
+  caminhoListaDaLupaPendente,
+  caminhoPendentesDaConciliacao,
+  comRetornoConciliacao,
+  contextoLupaDaQuery,
+  diferencaConciliacao,
+  retornoParceiroDaConciliacao,
+  contasDestinoTransferencia,
+  pedidoTransferenciaDaLinhaPendente,
+  retornoConciliacaoDaQuery,
+  rotuloContaTransferenciaPendente,
   deslocarMesExtrato,
   exibirSelectFazendaCaixa,
   deveOmitirSaldoAcumulado,
@@ -27,12 +39,14 @@ import {
   rotuloDirecaoExtrato,
   textoVisivelExtratoBanco,
   resumoSistemaConciliacao,
+  rotuloTransferenciaExtrato,
   caminhoLancamentoDoExtrato,
   pedidoLancamentoDoExtrato,
   validarEdicaoContaV2,
   validarTransferenciaCaixaV2,
   type MovimentoExtratoV2,
 } from "./caixaBancosV2";
+import { avisoDaSelecaoConciliacao, somarCaixaConciliacao } from "@shared/conciliacaoLupaTitulos";
 import { type ContaFinanceiraV2Oficial } from "./contasFinanceirasV2";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -99,6 +113,18 @@ describe("caixaBancosV2 — extrato", () => {
     expect(visiveis.map(item => item.id)).toEqual([2]);
   });
 
+  it("esconde a transferência estornada e o estorno dela", () => {
+    const visiveis = movimentosVisiveisNoExtrato([
+      movimento({ id: 1, transferenciaId: 7, transferenciaEstado: "confirmada" }),
+      movimento({ id: 2, transferenciaId: 8, transferenciaEstado: "estornada" }),
+      movimento({ id: 3, transferenciaId: 9, transferenciaEstado: "confirmada", transferenciaOriginalId: 8 }),
+    ]);
+    expect(visiveis.map(item => item.id)).toEqual([1]);
+    expect(extratoPage).toContain("transferenciaEstornar");
+    expect(extratoPage).toContain("Estornar esta transferência?");
+    expect(extratoPage).toContain("conciliado && !mov.transferenciaId");
+  });
+
   it("omite saldo acumulado quando há filtro de período", () => {
     expect(periodoExtratoValido({ de: "2026-03-01", ate: "2026-03-31" })).toBe(true);
     expect(periodoExtratoValido({ de: "2026-03-31", ate: "2026-03-01" })).toBe(false);
@@ -127,6 +153,11 @@ describe("caixaBancosV2 — extrato", () => {
     expect(extratoPage).toContain("gruposVisiveis");
     expect(extratoPage).toContain("textoValorComSinal");
     expect(extratoPage).toContain("Desfazer conciliação");
+    expect(extratoPage).toContain("Desfazer conciliação?");
+    expect(extratoPage).toContain("A linha do banco volta para Conciliações pendentes.");
+    expect(extratoPage).toContain("Manter conciliado");
+    expect(extratoPage).toContain("pedirDesfazer");
+    expect(extratoPage).toContain("useConfirm");
     expect(extratoPage).toContain("Transação");
     expect(extratoPage).toContain('aria-label="Anexo"');
     expect(extratoPage).not.toContain('"Descrição"');
@@ -141,6 +172,10 @@ describe("caixaBancosV2 — extrato", () => {
     expect(extratoPage).toContain("Todo o período");
     expect(extratoPage).toContain("Período personalizado");
     expect(extratoPage).toContain("expand_more");
+    expect(extratoPage).toContain("arrow_drop_up");
+    expect(extratoPage).toContain("arrow_drop_down");
+    expect(extratoPage).toContain("gruposNaTela");
+    expect(extratoPage).toContain("setDataAsc");
     expect(extratoPage).toContain("Importar extrato");
     expect(extratoPage).toContain("Importe seu extrato");
     expect(extratoPage).toContain("Escolha um arquivo");
@@ -156,6 +191,18 @@ describe("caixaBancosV2 — extrato", () => {
     expect(extratoPage).toContain('className="absolute h-0 w-0 opacity-0"');
     expect(extratoPage).toContain("tabIndex={-1}");
     expect(extratoPage).toContain("Novo lançamento");
+    expect(extratoPage).toContain("Não lançar");
+    expect(extratoPage).toContain("Não lançar esta linha?");
+    expect(extratoPage).toContain("A linha sai das pendentes.");
+    expect(extratoPage).toContain("Manter pendente");
+    expect(extratoPage).toContain("extratoBancoNaoLancar");
+    expect(extratoPage).toContain("!linha.ignorada");
+    expect(extratoPage).toContain("Linhas que não serão lançadas");
+    expect(extratoPage).toContain("Voltar para pendentes");
+    expect(extratoPage).toContain("Voltar esta linha para as pendentes?");
+    expect(extratoPage).toContain("Manter de fora");
+    expect(extratoPage).toContain("extratoBancoVoltarPendente");
+    expect(extratoPage).not.toContain("Desvincular");
     expect(extratoPage).toContain("Fornecedor");
     expect(extratoPage).toContain("Cliente");
     expect(extratoPage).toContain("Categoria");
@@ -165,8 +212,21 @@ describe("caixaBancosV2 — extrato", () => {
     expect(extratoPage.indexOf(">Categoria<")).toBeGreaterThan(extratoPage.indexOf(">Centro de custo<"));
     expect(extratoPage).toContain("tituloCreateELiquidarExtrato");
     expect(extratoPage).toContain("titulosApropriar");
-    expect(extratoPage).not.toContain("Nova transferência");
+    expect(extratoPage).toContain("transferenciaCreate");
+    expect(extratoPage).toContain("rotuloContaTransferenciaPendente");
+    expect(extratoPage).toContain("pedidoTransferenciaDaLinhaPendente");
+    expect(extratoPage).toContain("contasDestinoTransferencia");
+    expect(extratoPage).toContain("Nova transferência");
+    expect(extratoPage).not.toContain("Transferência entre contas");
+    expect(extratoPage).toContain("conciliarDepoisDeGravar");
+    expect(extratoPage).not.toContain("Salvando...");
+    expect(page).not.toContain("Transferir");
+    expect(page).not.toContain("transferenciaCreate");
     expect(extratoPage).not.toContain("Buscar lançamento");
+    expect(extratoPage).toContain("caminhoListaDaLupaPendente");
+    expect(extratoPage).toContain("aria-label=\"Pesquisar\"");
+    expect(extratoPage).toContain("material-icons text-[18px]\">search");
+    expect(extratoPage).not.toContain("Nenhum lançamento encontrado.");
     expect(extratoPage).not.toContain("Outra forma");
     expect(extratoPage).not.toContain("Lançar");
     expect(extratoPage).not.toContain("caminhoLancamentoDoExtrato");
@@ -200,7 +260,10 @@ describe("caixaBancosV2 — extrato", () => {
     expect(textoVisivelExtratoBanco("D\uFFFDBITO SERVI\uFFFDO COBRAN\uFFFDA - TAR. AGRUPADAS - OCORRENCIA 07/12/2026", "2026-12-09")).toBe("DÉBITO SERVIÇO COBRANÇA - TAR. AGRUPADAS - OCORRENCIA");
     expect(resumoSistemaConciliacao("recebimento", "Recebimento de Lucio", "Lucio")).toBe("Recebimento · Lucio");
     expect(resumoSistemaConciliacao("pagamento", "Pagamento", "")).toBe("Pagamento");
-    expect(resumoSistemaConciliacao("transferencia_saida", "Transferência para o caixa", "")).toBe("Transferência · para o caixa");
+    expect(resumoSistemaConciliacao("transferencia_saida", "Transferencia", "", "Bradesco")).toBe("Transferência para Bradesco");
+    expect(resumoSistemaConciliacao("transferencia_entrada", "Transferencia", "", "G. E. Empreendimentos")).toBe("Transferência de G. E. Empreendimentos");
+    expect(rotuloTransferenciaExtrato("transferencia_saida", "")).toBe("Transferência");
+    expect(extratoPage).toContain("rotuloTransferenciaExtrato");
     expect(extratoPage).toContain("resumoSistemaConciliacao");
     expect(extratoPage).toContain("min-h-[108px]");
     expect(extratoPage).toContain("md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]");
@@ -237,6 +300,10 @@ describe("caixaBancosV2 — extrato", () => {
     expect(extratoPage).toContain("Saldo do banco no fim deste extrato");
     expect(extratoPage).toContain("<CampoValor");
     expect(extratoPage).toContain("Se você informar o saldo");
+    expect(extratoPage).toContain("Nas próximas importações, o saldo inicial permanece o mesmo.");
+    expect(extratoPage).toContain("Esta conta já tem extrato. O saldo inicial permanece o mesmo.");
+    expect(extratoPage).toContain("primeiraImportacao");
+    expect(extratoPage).toContain("extratoJaImportado");
     expect(extratoPage).not.toContain("não muda o saldo");
     expect(extratoPage).not.toContain("Selecione a conta");
     expect(extratoPage).not.toContain("FormSelect");
@@ -276,6 +343,12 @@ describe("caixaBancosV2 — transferência", () => {
       },
     });
     expect(validarTransferenciaCaixaV2({
+      contaOrigemId: "1",
+      contaDestinoId: "2",
+      valor: "1.000,00",
+      dataTransferencia: "2026-03-01",
+    }, contas, 10)).toMatchObject({ ok: true, payload: { valor: 1000 } });
+    expect(validarTransferenciaCaixaV2({
       contaOrigemId: "1", contaDestinoId: "1", valor: "10", dataTransferencia: "2026-03-01",
     }, contas, 10).ok).toBe(false);
     expect(validarTransferenciaCaixaV2({
@@ -301,6 +374,66 @@ describe("caixaBancosV2 — transferência", () => {
     }, contas, 10)).toMatchObject({ erros: { contaOrigemId: MSG_FIN_CONTA_NAO_ENCONTRADA } });
   });
 
+  it("na pendência, a entrada pede a origem e a saída pede o destino", () => {
+    expect(rotuloContaTransferenciaPendente("entrada")).toBe("Conta de origem");
+    expect(rotuloContaTransferenciaPendente("saida")).toBe("Conta de destino");
+    expect(pedidoTransferenciaDaLinhaPendente(
+      { direcao: "entrada", valor: "3191.62", dataMovimento: "2026-12-21" },
+      2,
+      4,
+      "Transferencia",
+    )).toEqual({
+      contaOrigemId: "4",
+      contaDestinoId: "2",
+      valor: "3191,62",
+      dataTransferencia: "2026-12-21",
+      descricao: "Transferencia",
+    });
+    expect(pedidoTransferenciaDaLinhaPendente(
+      { direcao: "saida", valor: "3191.62", dataMovimento: "2026-12-21" },
+      4,
+      2,
+      "Transferencia",
+    )).toMatchObject({ contaOrigemId: "4", contaDestinoId: "2" });
+    expect(contasDestinoTransferencia(contas, "2").map(item => item.id)).toEqual([1, 3, 9]);
+  });
+
+  it("a lupa da pendência abre a lista do lado certo, na data da linha", () => {
+    const saida = caminhoListaDaLupaPendente({ id: 8, direcao: "saida", dataMovimento: "2026-12-09", valor: "10000.00" }, 4, 12);
+    const entrada = caminhoListaDaLupaPendente({ id: 9, direcao: "entrada", dataMovimento: "2026-12-09", valor: "8272.58" }, 4, 12);
+    expect(saida.startsWith("/financeiro/contas-a-pagar?")).toBe(true);
+    expect(entrada.startsWith("/financeiro/contas-a-receber?")).toBe(true);
+    expect(saida).toContain("de=2026-12-09");
+    expect(saida).toContain("ate=2026-12-09");
+    expect(saida).toContain("fazenda=12");
+    expect(saida).toContain("linha=8");
+    expect(saida).toContain("valor=10000.00");
+    expect(retornoConciliacaoDaQuery(saida.slice(saida.indexOf("?")))).toBe("/financeiro/v2/contas/4/extrato?aba=pendentes");
+    expect(contextoLupaDaQuery(saida.slice(saida.indexOf("?")))).toMatchObject({ contaId: 4, linhaBancoId: 8, valorBanco: 10000, dataBanco: "2026-12-09" });
+    expect(diferencaConciliacao(10000, 50000)).toBe(-40000);
+    expect(somarCaixaConciliacao([
+      { valor: "4136.29", saldoAberto: 4136.29 },
+      { valor: "4136.29", saldoAberto: 4136.29 },
+    ])).toBe(8272.58);
+    expect(diferencaConciliacao(8272.58, 8272.58)).toBe(0);
+    expect(avisoDaSelecaoConciliacao({ quantidade: 2, diferenca: 0, semParcela: false, parcial: false })).toBe("");
+    expect(avisoDaSelecaoConciliacao({ quantidade: 2, diferenca: 0, semParcela: false, parcial: false })).not.toContain("um lançamento só");
+    expect(comRetornoConciliacao("/financeiro/contas-a-pagar?venc=periodo", "/financeiro/v2/contas/4/extrato?aba=pendentes", saida.slice(saida.indexOf("?")))).toContain("linha=8");
+    expect(retornoConciliacaoDaQuery("?retorno=/financeiro/contas-a-pagar")).toBe("");
+  });
+
+  it("o cadastro de parceiro da conciliação volta para a mesma linha pendente", () => {
+    expect(caminhoPendentesDaConciliacao(4, 207)).toBe("/financeiro/v2/contas/4/extrato?aba=pendentes&linha=207");
+    expect(caminhoCadastroParceiroDaConciliacao(4, { id: 207, direcao: "saida" })).toContain("novo=fornecedor");
+    expect(caminhoCadastroParceiroDaConciliacao(4, { id: 205, direcao: "entrada" })).toContain("novo=cliente");
+    expect(caminhoCadastroParceiroDaConciliacao(4, { id: 207, direcao: "saida" })).toContain(encodeURIComponent("/financeiro/v2/contas/4/extrato?aba=pendentes&linha=207"));
+    expect(retornoParceiroDaConciliacao("?aba=pendentes&linha=207&fornecedorId=18")).toEqual({ linhaId: 207, pessoaId: 18 });
+    expect(retornoParceiroDaConciliacao("?aba=pendentes&linha=205&compradorId=22")).toEqual({ linhaId: 205, pessoaId: 22 });
+    expect(retornoParceiroDaConciliacao("?aba=pendentes&linha=207")).toBeNull();
+    expect(extratoPage).toContain("Cadastrar parceiro");
+    expect(extratoPage).toContain("caminhoCadastroParceiroDaConciliacao");
+  });
+
   it("resume e gera chave de idempotência reutilizável", () => {
     const resumo = resumoTransferenciaCaixa({
       contaOrigemId: 1, contaDestinoId: 2, valor: 10.5, dataTransferencia: "2026-03-01", descricao: null,
@@ -310,10 +443,12 @@ describe("caixaBancosV2 — transferência", () => {
     expect(resumo.valor).toBe(10.5);
     const chave = novaChaveIdempotenciaTransferencia();
     expect(chave.startsWith(PREFIXO_CHAVE_TRANSFERENCIA)).toBe(true);
-    expect(page).toContain("transferPendencia?.chave ?? novaChaveIdempotenciaTransferencia");
-    expect(page).toContain("transferir.isPending");
-    expect(page).toContain("Confirmar transferência");
-    expect(page).toContain("transferir.mutate({");
+    expect(extratoPage).toContain("novaChaveIdempotenciaTransferencia");
+    expect(extratoPage).toContain("transferirExtrato.mutateAsync");
+    expect(page).not.toContain("Revisar");
+    expect(page).not.toContain("Confirmar transferência");
+    expect(page).not.toContain("transferPendencia");
+    expect(page).not.toContain("transferir.mutate({");
     expect(page).not.toContain("retry");
   });
 });
@@ -332,7 +467,11 @@ describe("caixaBancosV2 — edição e reativação", () => {
     expect(router).not.toMatch(/contasUpdate:[\s\S]{0,400}saldoAbertura/);
     expect(router).toContain("contasCorrigirSaldoInicial");
     expect(nucleo).toContain("async corrigirSaldoInicial");
-    expect(page).toContain("Corrigir saldo inicial");
+    expect(page).not.toContain("Corrigir saldo inicial");
+    expect(page).toContain(">Editar</DropdownMenuItem>");
+    expect(page).toContain("Inativar");
+    expect(page).toContain("Reativar");
+    expect(page).not.toContain(">Extrato</DropdownMenuItem>");
     expect(extratoPage).toContain("Corrigir saldo inicial");
     expect(cadastro).not.toContain("Corrigir saldo inicial");
     expect(correcaoSaldo).toContain("Confirmar");
@@ -360,7 +499,43 @@ describe("caixaBancosV2 — edição e reativação", () => {
     expect(contaVisivelNaFazenda({ fazendaId: null }, "4")).toBe(true);
     expect(contaVisivelNaFazenda({ fazendaId: 4 }, "4")).toBe(true);
     expect(contaVisivelNaFazenda({ fazendaId: 8 }, "4")).toBe(false);
-    expect(page).toContain("Pesquisar conta");
+    expect(contasParaTransferenciaNaFazenda([
+      conta({ id: 1, fazendaId: 4, nome: "Maria Eduarda" }),
+      conta({ id: 2, fazendaId: 8, nome: "Brejo Grande" }),
+      conta({ id: 3, fazendaId: null, nome: "Empresa" }),
+      conta({ id: 5, fazendaId: 4, ativa: false, nome: "Parada" }),
+    ], 10, "4", true).map(c => c.nome)).toEqual(["Maria Eduarda", "Empresa"]);
+    expect(contasParaTransferenciaNaFazenda([
+      conta({ id: 1, fazendaId: 4 }),
+      conta({ id: 2, fazendaId: 8 }),
+    ], 10, "todas", true).map(c => c.id)).toEqual([1, 2]);
+    expect(extratoPage).toContain("contasParaTransferenciaNaFazenda");
+    expect(extratoPage).toContain("validarTransferenciaCaixaV2");
+    expect(page).not.toContain("contasParaTransferenciaNaFazenda");
+    expect(page).not.toContain("todasContas.filter(c => c.ativa)");
+    expect(contasDestinoTransferencia([
+      conta({ id: 1, nome: "Origem" }),
+      conta({ id: 2, nome: "Destino" }),
+    ], "1").map(c => c.id)).toEqual([2]);
+    expect(contasDestinoTransferencia([
+      conta({ id: 1 }),
+      conta({ id: 2 }),
+    ], "").map(c => c.id)).toEqual([1, 2]);
+    expect(extratoPage).toContain("contasDestinoTransferencia");
+    expect(page).toContain('placeholder="Pesquisar"');
+    expect(page).not.toContain("Pesquisar conta");
+    expect(page).not.toContain("O valor sai de uma conta e entra na outra.");
+    expect(page).not.toContain("Selecione a conta");
+    expect(page).not.toContain("CampoValor");
+    expect(page).not.toContain("FormDatePicker");
+    expect(page).not.toContain("FormLabel");
+    expect(page).not.toContain("text-[10px] uppercase tracking-wide");
+    expect(page).not.toContain("núcleo V2");
+    expect(page).toContain("align-middle text-gray-500 uppercase whitespace-nowrap");
+    expect(cadastro).toContain("Saldo inicial");
+    expect(cadastro).toContain("Data do saldo inicial");
+    expect(cadastro).not.toContain("Saldo de abertura");
+    expect(cadastro).not.toContain("Data do saldo de abertura");
     expect(page).not.toContain("Ocultar contas inativas");
     expect(page).not.toContain("deleteConta");
     expect(nucleo).toContain("async reativarConta");

@@ -1,16 +1,13 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
 import AppLayout from "@/components/AppLayout";
 import MobileCard from "@/components/MobileCard";
 import { useConfirm } from "@/components/ConfirmDialog";
-import { FD_PRIMARY, FormInput, FormSelect } from "@/components/FormFields";
+import { FormSelect } from "@/components/FormFields";
 import { SelectItem } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { CorrigirSaldoInicialDialog } from "@/components/CorrigirSaldoInicialDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/_core/hooks/useAuth";
-import { formatDateBR, formatDateInputLocal } from "@/lib/date-utils";
 import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import { cn, formatCurrencyBrl } from "@/lib/utils";
 import { trpc } from "@/lib/trpc";
@@ -28,15 +25,9 @@ import {
   type ContaFinanceiraV2Oficial,
 } from "@/lib/contasFinanceirasV2";
 import {
-  MSG_TRANSFERENCIA_OCUPADA,
-  MSG_TRANSFERENCIA_RESULTADO_DESCONHECIDO,
   contaVisivelNaFazenda,
   contasParaListagemCaixa,
   exibirSelectFazendaCaixa,
-  novaChaveIdempotenciaTransferencia,
-  resumoTransferenciaCaixa,
-  validarTransferenciaCaixaV2,
-  type TransferenciaCaixaValida,
 } from "@/lib/caixaBancosV2";
 
 function formatarValorOficial(valor: string | number | null | undefined): string {
@@ -105,20 +96,6 @@ export default function ContasFinanceirasV2Page() {
   const [pesquisa, setPesquisa] = useState("");
   const [filtroSituacao, setFiltroSituacao] = useState<FiltroSituacaoConta>("ativas");
   const [filtroFazenda, setFiltroFazenda] = useState("todas");
-  const [contaSaldoInicial, setContaSaldoInicial] = useState<ContaFinanceiraV2Oficial | null>(null);
-  const [transferAberto, setTransferAberto] = useState(false);
-  const [transferForm, setTransferForm] = useState({
-    contaOrigemId: "",
-    contaDestinoId: "",
-    valor: "",
-    dataTransferencia: formatDateInputLocal(),
-    descricao: "",
-  });
-  const [errosTransfer, setErrosTransfer] = useState<Record<string, string>>({});
-  const [transferPendencia, setTransferPendencia] = useState<{
-    payload: TransferenciaCaixaValida;
-    chave: string;
-  } | null>(null);
 
   const consulta = trpc.financeiroV2.contasList.useQuery();
   const fazendasQuery = trpc.fazendas.list.useQuery();
@@ -138,24 +115,6 @@ export default function ContasFinanceirasV2Page() {
     },
     onError: erro => toast.error(erro.message || "Não foi possível reativar a conta."),
   });
-  const transferir = trpc.financeiroV2.transferenciaCreate.useMutation({
-    onSuccess: async resultado => {
-      toast.success(resultado.idempotente ? "Transferência já estava registrada." : "Transferência concluída.");
-      setTransferPendencia(null);
-      setTransferAberto(false);
-      setTransferForm({
-        contaOrigemId: "",
-        contaDestinoId: "",
-        valor: "",
-        dataTransferencia: formatDateInputLocal(),
-        descricao: "",
-      });
-      await utils.financeiroV2.contasList.invalidate();
-    },
-    onError: erro => {
-      toast.error(erro.message || MSG_TRANSFERENCIA_RESULTADO_DESCONHECIDO);
-    },
-  });
 
   const todasContas = contasParaListagemCaixa(
     (consulta.data ?? []) as ContaFinanceiraV2Oficial[],
@@ -173,13 +132,6 @@ export default function ContasFinanceirasV2Page() {
 
   const abrirCadastro = () => setLocation(FINANCEIRO_CONTAS_V2_NOVA_PATH);
   const abrirEdicao = (conta: Pick<ContaFinanceiraV2Oficial, "id">) => setLocation(caminhoEditarContaV2(conta.id));
-  const abrirCorrecaoSaldo = (conta: ContaFinanceiraV2Oficial) => {
-    if (conta.saldoAbertura == null || conta.saldoAtual == null) {
-      toast.error("Não foi possível abrir o saldo inicial desta conta.");
-      return;
-    }
-    setContaSaldoInicial(conta);
-  };
 
   const pedirInativacao = async (conta: Pick<ContaFinanceiraV2Oficial, "id" | "nome" | "ativa">) => {
     if (!conta.ativa) return;
@@ -215,31 +167,6 @@ export default function ContasFinanceirasV2Page() {
 
   const abrirExtrato = (contaId: number) => setLocation(caminhoExtratoContaV2(contaId));
 
-  const prepararTransferencia = () => {
-    const validado = validarTransferenciaCaixaV2(transferForm, todasContas, user?.id);
-    if (!validado.ok) {
-      setErrosTransfer(validado.erros);
-      return;
-    }
-    setErrosTransfer({});
-    setTransferPendencia({
-      payload: validado.payload,
-      chave: transferPendencia?.chave ?? novaChaveIdempotenciaTransferencia(),
-    });
-  };
-
-  const confirmarTransferencia = () => {
-    if (!transferPendencia) return;
-    if (transferir.isPending) {
-      toast.error(MSG_TRANSFERENCIA_OCUPADA);
-      return;
-    }
-    transferir.mutate({
-      ...transferPendencia.payload,
-      idempotencyKey: transferPendencia.chave,
-    });
-  };
-
   return (
     <AppLayout>
       <div className="overflow-y-auto" style={{ maxHeight: "calc(100vh - 200px)" }}>
@@ -253,21 +180,12 @@ export default function ContasFinanceirasV2Page() {
               <input
                 value={pesquisa}
                 onChange={evento => setPesquisa(evento.target.value)}
-                placeholder="Pesquisar conta"
-                aria-label="Pesquisar conta"
+                placeholder="Pesquisar"
+                aria-label="Pesquisar"
                 className="min-h-[44px] w-56 rounded border border-gray-200 bg-white pl-10 pr-3 text-gray-700 outline-none focus:border-[#4ECDC4]"
                 style={estiloInfo}
               />
             </label>
-            <button
-              type="button"
-              onClick={() => setTransferAberto(true)}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded border border-gray-200 bg-white px-3 text-gray-700"
-              style={{ fontFamily: FONTE_LISTA, fontSize: "14px", fontWeight: 600 }}
-            >
-              <span className="material-icons text-[16px]">swap_horiz</span>
-              Transferir
-            </button>
             <button
               type="button"
               onClick={abrirCadastro}
@@ -348,9 +266,7 @@ export default function ContasFinanceirasV2Page() {
                       { label: "Saldo atual", value: formatarValorOficial(conta.saldoAtual), emphasis: true },
                     ]}
                     actions={[
-                      { icon: "receipt_long", label: "Extrato", onClick: () => abrirExtrato(conta.id) },
                       { icon: "edit", label: "Editar", onClick: () => abrirEdicao(conta) },
-                      { icon: "account_balance", label: "Corrigir saldo inicial", onClick: () => abrirCorrecaoSaldo(conta) },
                       ...(conta.ativa
                         ? [{ icon: "block", label: "Inativar", variant: "danger" as const, onClick: () => void pedirInativacao(conta) }]
                         : [{ icon: "restart_alt", label: "Reativar", onClick: () => void pedirReativacao(conta) }]),
@@ -374,7 +290,7 @@ export default function ContasFinanceirasV2Page() {
                         <th
                           key={col.key}
                           className={cn(
-                            "px-3 py-2 uppercase text-gray-500",
+                            "px-3 py-2 align-middle text-gray-500 uppercase whitespace-nowrap",
                             col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : "text-left",
                           )}
                           style={estiloCabecalho}
@@ -429,9 +345,7 @@ export default function ContasFinanceirasV2Page() {
                           <td className="px-3 py-2.5 text-center">
                             <AcoesConta
                               nome={conta.nome}
-                              onExtrato={() => abrirExtrato(conta.id)}
                               onEditar={() => abrirEdicao(conta)}
-                              onCorrigirSaldo={() => abrirCorrecaoSaldo(conta)}
                               onSituacao={() => void (conta.ativa ? pedirInativacao(conta) : pedirReativacao(conta))}
                               rotuloSituacao={conta.ativa ? "Inativar" : "Reativar"}
                               perigo={conta.ativa}
@@ -447,105 +361,19 @@ export default function ContasFinanceirasV2Page() {
           )}
         </div>
       </div>
-
-      <Dialog open={transferAberto} onOpenChange={aberto => {
-        if (!aberto && !transferir.isPending) {
-          setTransferAberto(false);
-          setTransferPendencia(null);
-        }
-      }}>
-        <DialogContent className="max-w-lg bg-white p-0 gap-0">
-          <div className="px-4 py-3 border-b border-gray-100">
-            <DialogTitle className="text-[16px] font-semibold text-gray-900">
-              {transferPendencia ? "Confirmar transferência" : "Transferir entre contas"}
-            </DialogTitle>
-            <DialogDescription className="text-[12px] text-gray-500 mt-1">
-              A operação usa o núcleo V2. Uma saída e uma entrada na mesma transação.
-            </DialogDescription>
-          </div>
-          {transferPendencia ? (
-            <div className="px-4 py-4 space-y-3">
-              {(() => {
-                const resumo = resumoTransferenciaCaixa(transferPendencia.payload, todasContas);
-                return (
-                  <div className="text-[13px] text-gray-700 space-y-1">
-                    <p>Origem: <strong>{resumo.origem}</strong></p>
-                    <p>Destino: <strong>{resumo.destino}</strong></p>
-                    <p>Valor: <strong>{formatarValorOficial(resumo.valor)}</strong></p>
-                    <p>Data: <strong>{formatDateBR(resumo.data)}</strong></p>
-                  </div>
-                );
-              })()}
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" disabled={transferir.isPending} className="h-9 px-3 rounded-lg border border-gray-200 text-[12px] font-medium text-gray-700" onClick={() => setTransferPendencia(null)}>Voltar</button>
-                <button type="button" disabled={transferir.isPending} className="h-9 px-3 rounded-lg text-[12px] font-semibold text-white disabled:opacity-50" style={{ backgroundColor: FD_PRIMARY }} onClick={confirmarTransferencia}>
-                  {transferir.isPending ? "Transferindo..." : "Confirmar transferência"}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <form
-              className="px-4 py-4 space-y-3"
-              onSubmit={evento => {
-                evento.preventDefault();
-                prepararTransferencia();
-              }}
-            >
-              <Campo label="Conta de origem" erro={errosTransfer.contaOrigemId}>
-                <FormSelect variant="light" modal={false} value={transferForm.contaOrigemId} invalid={Boolean(errosTransfer.contaOrigemId)} placeholder="Selecione" onChange={contaOrigemId => setTransferForm(atual => ({ ...atual, contaOrigemId }))}>
-                  {todasContas.filter(c => c.ativa).map(conta => (
-                    <SelectItem key={conta.id} value={String(conta.id)}>{conta.nome}</SelectItem>
-                  ))}
-                </FormSelect>
-              </Campo>
-              <Campo label="Conta de destino" erro={errosTransfer.contaDestinoId}>
-                <FormSelect variant="light" modal={false} value={transferForm.contaDestinoId} invalid={Boolean(errosTransfer.contaDestinoId)} placeholder="Selecione" onChange={contaDestinoId => setTransferForm(atual => ({ ...atual, contaDestinoId }))}>
-                  {todasContas.filter(c => c.ativa).map(conta => (
-                    <SelectItem key={conta.id} value={String(conta.id)}>{conta.nome}</SelectItem>
-                  ))}
-                </FormSelect>
-              </Campo>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Campo label="Valor" erro={errosTransfer.valor}>
-                  <FormInput variant="light" inputMode="decimal" value={transferForm.valor} invalid={Boolean(errosTransfer.valor)} onChange={valor => setTransferForm(atual => ({ ...atual, valor }))} />
-                </Campo>
-                <Campo label="Data" erro={errosTransfer.dataTransferencia}>
-                  <FormInput variant="light" type="date" value={transferForm.dataTransferencia} invalid={Boolean(errosTransfer.dataTransferencia)} onChange={dataTransferencia => setTransferForm(atual => ({ ...atual, dataTransferencia }))} />
-                </Campo>
-              </div>
-              <Campo label="Descrição (opcional)">
-                <FormInput variant="light" value={transferForm.descricao} onChange={descricao => setTransferForm(atual => ({ ...atual, descricao }))} />
-              </Campo>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" className="h-9 px-3 rounded-lg border border-gray-200 text-[12px] font-medium text-gray-700" onClick={() => setTransferAberto(false)}>Cancelar</button>
-                <button type="submit" className="h-9 px-3 rounded-lg text-[12px] font-semibold text-white" style={{ backgroundColor: FD_PRIMARY }}>Revisar</button>
-              </div>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
-      <CorrigirSaldoInicialDialog
-        conta={contaSaldoInicial}
-        aberto={contaSaldoInicial != null}
-        onFechar={() => setContaSaldoInicial(null)}
-      />
     </AppLayout>
   );
 }
 
 function AcoesConta({
   nome,
-  onExtrato,
   onEditar,
-  onCorrigirSaldo,
   onSituacao,
   rotuloSituacao,
   perigo,
 }: {
   nome: string;
-  onExtrato: () => void;
   onEditar: () => void;
-  onCorrigirSaldo: () => void;
   onSituacao: () => void;
   rotuloSituacao: string;
   perigo: boolean;
@@ -568,9 +396,7 @@ function AcoesConta({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" side="bottom" collisionPadding={8} className="min-w-[160px] z-[100]">
-        <DropdownMenuItem className={item} onClick={evento => parar(evento, onExtrato)}>Extrato</DropdownMenuItem>
         <DropdownMenuItem className={item} onClick={evento => parar(evento, onEditar)}>Editar</DropdownMenuItem>
-        <DropdownMenuItem className={item} onClick={evento => parar(evento, onCorrigirSaldo)}>Corrigir saldo inicial</DropdownMenuItem>
         <DropdownMenuItem
           className={perigo ? "text-[12px] cursor-pointer text-[#DC2626] focus:text-white data-[highlighted]:text-white" : item}
           onClick={evento => parar(evento, onSituacao)}
@@ -579,15 +405,5 @@ function AcoesConta({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-function Campo({ label, erro, children }: { label: string; erro?: string; children: ReactNode }) {
-  return (
-    <label className="block min-w-0">
-      <span className="block text-[10px] uppercase tracking-wide text-gray-500 mb-1">{label}</span>
-      {children}
-      {erro ? <span className="block text-[11px] text-red-600 mt-1">{erro}</span> : null}
-    </label>
   );
 }

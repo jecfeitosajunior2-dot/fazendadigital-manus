@@ -2163,7 +2163,15 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
       return transacaoFinanceiroComRetry(store, async tx => {
         await abrirSessaoFinanceiro(tx, userId, sessao);
         const existente = await tx.findTransferenciaPorIdem(userId, input.idempotencyKey);
-        if (existente) return { id: existente.id, idempotente: true };
+        if (existente) {
+          const pernasExistentes = await tx.listMovimentosPorTransferencia(userId, existente.id);
+          return {
+            id: existente.id,
+            idempotente: true,
+            movimentoOrigemId: pernasExistentes.find(movimento => movimento.contaId === existente.contaOrigemId)?.id ?? null,
+            movimentoDestinoId: pernasExistentes.find(movimento => movimento.contaId === existente.contaDestinoId)?.id ?? null,
+          };
+        }
         const contas = await tx.lockContas(userId, [input.contaOrigemId, input.contaDestinoId]);
         const origem = contas.find(c => c.id === input.contaOrigemId) ?? null;
         const destino = contas.find(c => c.id === input.contaDestinoId) ?? null;
@@ -2224,7 +2232,12 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
           movimentos: pernas,
         });
         if (!okPernas.ok) toTrpc(MSG_FIN_TRANSFERENCIA_PERNAS);
-        return { id, idempotente: false };
+        return {
+          id,
+          idempotente: false,
+          movimentoOrigemId: pernas.find(movimento => movimento.contaId === origem.id)?.id ?? null,
+          movimentoDestinoId: pernas.find(movimento => movimento.contaId === destino.id)?.id ?? null,
+        };
       });
     },
 
@@ -2291,6 +2304,7 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
         if (!origem.ativa || !destino.ativa) toTrpc(MSG_FIN_CONTA_INATIVA);
         assertDataAposAbertura(input.dataTransferencia, origem);
         assertDataAposAbertura(input.dataTransferencia, destino);
+        await assertSaldoSuficienteParaSaida(tx, userId, origem, original.valor);
         const id = await tx.insertTransferencia({
           userId,
           contaOrigemId: original.contaDestinoId,
@@ -2355,10 +2369,28 @@ export function createFinanceiroNucleoService(store: FinanceiroNucleoStore) {
           ? conta.dataSaldoAbertura
           : de;
         const movimentos = await tx.listMovimentosFiltro(userId, contaId, deEfetivo, ate);
+        const visiveis = movimentos.filter(m => isFinanceiroNatureza(m.natureza));
+        const enriquecidos = [];
+        for (const movimento of visiveis) {
+          let contaContraparteId: number | null = null;
+          let transferenciaEstado: string | null = null;
+          let transferenciaOriginalId: number | null = null;
+          if (movimento.transferenciaId) {
+            const transferencia = await tx.findTransferencia(userId, movimento.transferenciaId);
+            if (transferencia) {
+              contaContraparteId = movimento.contaId === transferencia.contaOrigemId
+                ? transferencia.contaDestinoId
+                : transferencia.contaOrigemId;
+              transferenciaEstado = transferencia.estado;
+              transferenciaOriginalId = transferencia.transferenciaOriginalId;
+            }
+          }
+          enriquecidos.push({ ...movimento, contaContraparteId, transferenciaEstado, transferenciaOriginalId });
+        }
         return {
           conta,
           saldoAtual: await saldoContaTx(tx, userId, conta),
-          movimentos: movimentos.filter(m => isFinanceiroNatureza(m.natureza)),
+          movimentos: enriquecidos,
         };
       });
     },

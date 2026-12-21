@@ -25,6 +25,8 @@ export const MSG_PESSOA_SEM_PERMISSAO = "Sem permissão para esta operação de 
 export const MSG_PESSOA_NAO_ENCONTRADA = "Pessoa não encontrada.";
 export const MSG_PESSOA_VINCULO_OPACO =
   "Não foi possível conferir os vínculos deste parceiro. Nada foi apagado.";
+export const MSG_PESSOA_DOCUMENTO =
+  "Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) completo.";
 
 export type SessaoPessoa = {
   executorId: number;
@@ -130,6 +132,14 @@ async function conta(tx: Tx, sessao: SessaoPessoa, permissaoId: string) {
 function limpo(valor: string | null | undefined) {
   const texto = valor?.trim();
   return texto ? texto : null;
+}
+
+function exigirDocumentoFuncionario(tipo: string | null | undefined, documento: string | null | undefined) {
+  if (tipo !== "funcionario") return;
+  const digitos = (documento ?? "").replace(/\D/g, "");
+  if (digitos.length !== 11 && digitos.length !== 14) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: MSG_PESSOA_DOCUMENTO });
+  }
 }
 
 async function colunaPessoaExiste(tx: Tx, coluna: string) {
@@ -292,6 +302,7 @@ export const pessoasOperacao = {
       const complemento = separarComplemento(entrada);
       await exigirComplemento(tx, complemento);
       const documento = limpo(entrada.documento);
+      exigirDocumentoFuncionario(entrada.tipo, documento);
       recusarDocumento(avaliarDocumentoClienteCreate({
         userId: titular,
         tipo: entrada.tipo,
@@ -336,6 +347,10 @@ export const pessoasOperacao = {
         documentoInformado: entrada.documento !== undefined,
         existentes: await clientes(tx, titular),
       }));
+      exigirDocumentoFuncionario(
+        entrada.tipo ?? atual.tipo,
+        entrada.documento !== undefined ? limpo(entrada.documento) : atual.documento,
+      );
       const patch: Record<string, unknown> = {};
       if (entrada.nome !== undefined) patch.nome = entrada.nome.trim();
       if (entrada.tipo !== undefined) patch.tipo = entrada.tipo;

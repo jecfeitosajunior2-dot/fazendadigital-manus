@@ -204,7 +204,7 @@ function CamposConta({
         </Campo>
         {incluirAbertura ? (
           <>
-            <Campo label="Saldo de abertura" erro={erros.saldoAbertura} required>
+            <Campo label="Saldo inicial" erro={erros.saldoAbertura} required>
               <CampoValor
                 required
                 autoComplete="off"
@@ -213,7 +213,7 @@ function CamposConta({
                 onChange={saldoAbertura => setForm(atual => ({ ...atual, saldoAbertura }))}
               />
             </Campo>
-            <Campo label="Data do saldo de abertura" erro={erros.dataSaldoAbertura} required>
+            <Campo label="Data do saldo inicial" erro={erros.dataSaldoAbertura} required>
               <FormDatePicker variant="light" required value={form.dataSaldoAbertura} invalid={Boolean(erros.dataSaldoAbertura)} onChange={dataSaldoAbertura => setForm(atual => ({ ...atual, dataSaldoAbertura }))} />
             </Campo>
           </>

@@ -359,7 +359,7 @@ export default function FinancialPeoplePage() {
       return;
     }
     const documento = form.documento.trim();
-    const documentoObrigatorio = form.tipo === "cliente" || form.tipo === "fornecedor";
+    const documentoObrigatorio = form.tipo === "cliente" || form.tipo === "fornecedor" || form.tipo === "funcionario";
     if (form.tipo === "cliente") {
       if (!documentoPodeSalvarComprador({
         documento: form.documento,
@@ -449,7 +449,7 @@ export default function FinancialPeoplePage() {
         editando: Boolean(editId),
       }));
 
-  const documentoObrigatorio = formulario.tipo === "cliente" || formulario.tipo === "fornecedor";
+  const documentoObrigatorio = formulario.tipo === "cliente" || formulario.tipo === "fornecedor" || formulario.tipo === "funcionario";
   const nomeEstado = ESTADOS_BR.find((estado) => estado.uf === formulario.uf)?.nome ?? "";
   const campoNovo = cadastroNovo
     ? { autoComplete: "off" as const, readOnly: !podeDigitar, onFocus: () => setPodeDigitar(true) }
@@ -627,7 +627,7 @@ export default function FinancialPeoplePage() {
       />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h1 style={{ fontFamily: "'Inter', sans-serif", fontSize: "24px", fontWeight: 600, color: "#172033" }}>
-          Parceiros (Clientes/Fornecedores e Funcionários)
+          Parceiros
         </h1>
         <div className="flex items-center gap-3 flex-wrap">
           <label className="relative block">

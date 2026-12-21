@@ -50,6 +50,9 @@ export type MovimentoExtratoV2 = {
   transferenciaId?: number | null;
   movimentoOriginalId?: number | null;
   contrapartePessoaId?: number | null;
+  contaContraparteId?: number | null;
+  transferenciaEstado?: string | null;
+  transferenciaOriginalId?: number | null;
 };
 
 export type ExtratoV2Oficial = {
@@ -138,7 +141,10 @@ export function movimentosVisiveisNoExtrato(
     if (movimento.movimentoOriginalId != null) cancelados.add(movimento.movimentoOriginalId);
   }
   return movimentos.filter(movimento => (
-    !movimento.natureza.startsWith("estorno_") && !cancelados.has(movimento.id)
+    !movimento.natureza.startsWith("estorno_")
+    && !cancelados.has(movimento.id)
+    && movimento.transferenciaEstado !== "estornada"
+    && movimento.transferenciaOriginalId == null
   ));
 }
 
@@ -172,6 +178,51 @@ export function contasAtivasParaTransferencia(
   userId: number | null | undefined,
 ): ContaFinanceiraV2Oficial[] {
   return contasVisiveisParaUsuario(contas, userId).filter(conta => conta.ativa);
+}
+
+/** Com uma fazenda escolhida, só entram as contas dela e as da empresa. Em Todas as fazendas, entram todas as ativas. */
+export function contasParaTransferenciaNaFazenda(
+  contas: readonly ContaFinanceiraV2Oficial[],
+  userId: number | null | undefined,
+  fazendaId: string,
+  filtrarFazenda: boolean,
+): ContaFinanceiraV2Oficial[] {
+  return contasAtivasParaTransferencia(contas, userId).filter(conta =>
+    !filtrarFazenda || contaVisivelNaFazenda(conta, fazendaId),
+  );
+}
+
+/** A conta já escolhida na origem não entra no destino. */
+export function contasDestinoTransferencia(
+  contas: readonly ContaFinanceiraV2Oficial[],
+  contaOrigemId: string,
+): ContaFinanceiraV2Oficial[] {
+  const origem = contaOrigemId.trim();
+  if (!origem) return [...contas];
+  return contas.filter(conta => String(conta.id) !== origem);
+}
+
+/** Na entrada, a outra conta é a origem. Na saída, a outra conta é o destino. */
+export function rotuloContaTransferenciaPendente(direcao: "entrada" | "saida"): string {
+  return direcao === "entrada" ? "Conta de origem" : "Conta de destino";
+}
+
+/** A linha do banco já traz valor e data. A outra conta completa a transferência. */
+export function pedidoTransferenciaDaLinhaPendente(
+  linha: { direcao: "entrada" | "saida"; valor: string; dataMovimento: string },
+  contaAtualId: number,
+  contaOutraId: number,
+  descricao: string,
+): TransferenciaCaixaInput {
+  const entrada = linha.direcao === "entrada";
+  const valor = Math.abs(Number(linha.valor));
+  return {
+    contaOrigemId: String(entrada ? contaOutraId : contaAtualId),
+    contaDestinoId: String(entrada ? contaAtualId : contaOutraId),
+    valor: Number.isFinite(valor) ? valor.toFixed(2).replace(".", ",") : "",
+    dataTransferencia: linha.dataMovimento,
+    descricao,
+  };
 }
 
 export function validarTransferenciaCaixaV2(
@@ -313,9 +364,219 @@ export function textoVisivelExtratoBanco(descricao: string, dataIso: string): st
   return texto || descricao.replace(/\s+/g, " ").trim();
 }
 
+/** Saída diz para onde o dinheiro foi. Entrada diz de onde ele veio. */
+export function rotuloTransferenciaExtrato(natureza: string, nomeConta: string): string {
+  const nome = nomeConta.trim();
+  if (natureza === "transferencia_saida") return nome ? `Transferência para ${nome}` : "Transferência";
+  if (natureza === "transferencia_entrada") return nome ? `Transferência de ${nome}` : "Transferência";
+  return "Transferência";
+}
+
+export type ContextoLupaConciliacao = {
+  retorno: string;
+  contaId: number;
+  linhaBancoId: number;
+  valorBanco: number;
+  dataBanco: string;
+};
+
+/** Entrada do banco abre Contas a receber. Saída abre Contas a pagar. A data é a da linha. */
+export function caminhoListaDaLupaPendente(
+  linha: { id: number; direcao: "entrada" | "saida"; dataMovimento: string; valor: string | number },
+  contaId: number,
+  fazendaId: number | null,
+): string {
+  const base = linha.direcao === "entrada" ? "/financeiro/contas-a-receber" : "/financeiro/contas-a-pagar";
+  const params = new URLSearchParams({
+    venc: "periodo",
+    de: linha.dataMovimento,
+    ate: linha.dataMovimento,
+    retorno: `/financeiro/v2/contas/${contaId}/extrato?aba=pendentes`,
+    linha: String(linha.id),
+    valor: String(linha.valor),
+    data: linha.dataMovimento,
+  });
+  if (fazendaId && fazendaId > 0) params.set("fazenda", String(fazendaId));
+  return `${base}?${params.toString()}`;
+}
+
+export function retornoConciliacaoDaQuery(search: string): string {
+  const raw = search.startsWith("?") ? search.slice(1) : search;
+  const retorno = new URLSearchParams(raw).get("retorno")?.trim() ?? "";
+  return /^\/financeiro\/v2\/contas\/\d+\/extrato\?aba=pendentes$/.test(retorno) ? retorno : "";
+}
+
+export type RascunhoLancamentoConciliacao = {
+  contaId: number;
+  linhaId: number;
+  pessoaId: string;
+  descricao: string;
+  categoriaId: string;
+  centroCustoId: string;
+};
+
+const CHAVE_RASCUNHO_LANCAMENTO_CONCILIACAO = "fd.conciliacao.lancamento.rascunho";
+
+export function caminhoPendentesDaConciliacao(contaId: number, linhaId?: number): string {
+  const params = new URLSearchParams({ aba: "pendentes" });
+  if (linhaId && Number.isInteger(linhaId) && linhaId > 0) params.set("linha", String(linhaId));
+  return `/financeiro/v2/contas/${contaId}/extrato?${params.toString()}`;
+}
+
+export function caminhoCadastroParceiroDaConciliacao(
+  contaId: number,
+  linha: { id: number; direcao: "entrada" | "saida" },
+): string {
+  const novo = linha.direcao === "entrada" ? "cliente" : "fornecedor";
+  const retorno = caminhoPendentesDaConciliacao(contaId, linha.id);
+  return `/financeiro/pessoas?novo=${novo}&retorno=${encodeURIComponent(retorno)}`;
+}
+
+export function retornoParceiroDaConciliacao(search: string): { linhaId: number; pessoaId: number } | null {
+  const raw = search.startsWith("?") ? search.slice(1) : search;
+  const params = new URLSearchParams(raw);
+  const linhaId = Number(params.get("linha"));
+  const pessoaBruta = params.get("fornecedorId")?.trim()
+    || params.get("compradorId")?.trim()
+    || params.get("pessoaId")?.trim()
+    || "";
+  const pessoaId = Number(pessoaBruta);
+  if (!Number.isInteger(linhaId) || linhaId <= 0) return null;
+  if (!Number.isInteger(pessoaId) || pessoaId <= 0) return null;
+  return { linhaId, pessoaId };
+}
+
+export function guardarRascunhoLancamentoConciliacao(rascunho: RascunhoLancamentoConciliacao): void {
+  if (typeof sessionStorage === "undefined") return;
+  sessionStorage.setItem(CHAVE_RASCUNHO_LANCAMENTO_CONCILIACAO, JSON.stringify(rascunho));
+}
+
+export function lerRascunhoLancamentoConciliacao(): RascunhoLancamentoConciliacao | null {
+  if (typeof sessionStorage === "undefined") return null;
+  const bruto = sessionStorage.getItem(CHAVE_RASCUNHO_LANCAMENTO_CONCILIACAO);
+  if (!bruto) return null;
+  try {
+    const lido = JSON.parse(bruto) as Partial<RascunhoLancamentoConciliacao>;
+    const contaId = Number(lido.contaId);
+    const linhaId = Number(lido.linhaId);
+    if (!Number.isInteger(contaId) || contaId <= 0 || !Number.isInteger(linhaId) || linhaId <= 0) return null;
+    return {
+      contaId,
+      linhaId,
+      pessoaId: typeof lido.pessoaId === "string" ? lido.pessoaId : "",
+      descricao: typeof lido.descricao === "string" ? lido.descricao : "",
+      categoriaId: typeof lido.categoriaId === "string" ? lido.categoriaId : "",
+      centroCustoId: typeof lido.centroCustoId === "string" ? lido.centroCustoId : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function limparRascunhoLancamentoConciliacao(): void {
+  if (typeof sessionStorage === "undefined") return;
+  sessionStorage.removeItem(CHAVE_RASCUNHO_LANCAMENTO_CONCILIACAO);
+}
+
+export function comRetornoConciliacao(caminho: string, retorno: string, search = ""): string {
+  if (!retorno) return caminho;
+  const corte = caminho.indexOf("?");
+  const base = corte >= 0 ? caminho.slice(0, corte) : caminho;
+  const params = new URLSearchParams(corte >= 0 ? caminho.slice(corte + 1) : "");
+  params.set("retorno", retorno);
+  const origem = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  for (const chave of ["linha", "valor", "data"] as const) {
+    const atual = origem.get(chave)?.trim() ?? "";
+    if (atual) params.set(chave, atual);
+  }
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
+export function contextoLupaDaQuery(search: string): ContextoLupaConciliacao | null {
+  const retorno = retornoConciliacaoDaQuery(search);
+  if (!retorno) return null;
+  const conta = /^\/financeiro\/v2\/contas\/(\d+)\/extrato\?aba=pendentes$/.exec(retorno);
+  const raw = search.startsWith("?") ? search.slice(1) : search;
+  const params = new URLSearchParams(raw);
+  const linhaBancoId = Number(params.get("linha"));
+  const valorBanco = Number(params.get("valor"));
+  const dataBanco = params.get("data")?.trim() ?? "";
+  if (!conta || !Number.isInteger(linhaBancoId) || linhaBancoId <= 0) return null;
+  if (!Number.isFinite(valorBanco)) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dataBanco)) return null;
+  return {
+    retorno,
+    contaId: Number(conta[1]),
+    linhaBancoId,
+    valorBanco,
+    dataBanco,
+  };
+}
+
+export function centavosDaLista(valor: string | number | null | undefined): number {
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 100);
+}
+
+export function diferencaConciliacao(valorBanco: number, valorSelecionado: number): number {
+  return (centavosDaLista(valorBanco) - centavosDaLista(valorSelecionado)) / 100;
+}
+
+function somarDiasISO(data: string, dias: number): string {
+  const base = new Date(`${data}T00:00:00`);
+  base.setDate(base.getDate() + dias);
+  const mes = String(base.getMonth() + 1).padStart(2, "0");
+  const dia = String(base.getDate()).padStart(2, "0");
+  return `${base.getFullYear()}-${mes}-${dia}`;
+}
+
+export function intervaloBuscaConciliacao(data: string): { de: string; ate: string } {
+  return { de: somarDiasISO(data, -2), ate: somarDiasISO(data, 2) };
+}
+
+export function liquidacoesLivresDaConta(
+  eventos: readonly { tipo: string; contaId: number; liquidacaoId: number; estornadaPorLiquidacaoId: number | null; parcelaId?: number | null; alocacoesDesteTitulo?: readonly { parcelaId: number }[] }[],
+  contaId: number,
+  parcelaId: number | null,
+  tipo: "pagamento" | "recebimento",
+): number[] {
+  const ids: number[] = [];
+  for (const evento of eventos) {
+    if (evento.tipo && evento.tipo !== tipo) continue;
+    if (evento.contaId !== contaId) continue;
+    if (evento.estornadaPorLiquidacaoId != null) continue;
+    if (parcelaId != null) {
+      const daParcela = evento.alocacoesDesteTitulo?.some(item => item.parcelaId === parcelaId) ?? true;
+      if (!daParcela) continue;
+    }
+    ids.push(evento.liquidacaoId);
+  }
+  return ids;
+}
+
+export function movimentoLivreDaConciliacao(
+  movimentos: readonly MovimentoExtratoV2[],
+  ligados: ReadonlySet<number>,
+  liquidacaoIds: ReadonlySet<number>,
+  banco: { id: number; dataMovimento: string; direcao: string; valor: string | number },
+): number | null {
+  const candidatos = movimentosVisiveisNoExtrato(movimentos).filter(movimento => (
+    movimento.liquidacaoId != null
+    && liquidacaoIds.has(movimento.liquidacaoId)
+    && !ligados.has(movimento.id)
+    && movimento.direcao === banco.direcao
+    && centavosDaLista(movimento.valor) === centavosDaLista(banco.valor)
+    && Math.abs(Date.parse(`${movimento.dataMovimento.slice(0, 10)}T00:00:00`) - Date.parse(`${banco.dataMovimento}T00:00:00`)) / 86_400_000 <= 2
+  ));
+  return candidatos.length === 1 ? candidatos[0]!.id : null;
+}
+
 /** O quadro do sistema mostra o tipo, a pessoa e a descrição só quando ela acrescenta algo. */
-export function resumoSistemaConciliacao(natureza: string, descricao: string, nomePessoa: string): string {
-  const tipo = natureza.startsWith("transferencia") ? "Transferência" : rotuloNaturezaExtrato(natureza);
+export function resumoSistemaConciliacao(natureza: string, descricao: string, nomePessoa: string, nomeConta = ""): string {
+  if (natureza.startsWith("transferencia")) return rotuloTransferenciaExtrato(natureza, nomeConta);
+  const tipo = rotuloNaturezaExtrato(natureza);
   const pessoa = nomePessoa.trim();
   const partes = [tipo];
   if (pessoa && pessoa.toLowerCase() !== tipo.toLowerCase()) partes.push(pessoa);

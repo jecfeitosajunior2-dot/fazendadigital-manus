@@ -31,8 +31,8 @@ export const MSG_CONTAS_V2_CARREGANDO = "Carregando contas financeiras...";
 export const MSG_CONTAS_V2_ERRO = "Não foi possível carregar as contas financeiras.";
 export const MSG_CONTA_V2_NOME = "Informe o nome da conta.";
 export const MSG_CONTA_V2_TIPO = "Selecione o tipo da conta.";
-export const MSG_CONTA_V2_SALDO = "Informe um saldo de abertura igual ou maior que zero.";
-export const MSG_CONTA_V2_DATA = "Informe a data do saldo de abertura.";
+export const MSG_CONTA_V2_SALDO = "Informe um saldo inicial igual ou maior que zero.";
+export const MSG_CONTA_V2_DATA = "Informe a data do saldo inicial.";
 export const MSG_CONTA_V2_FAZENDA = "Selecione uma fazenda da lista.";
 export const ROTULO_CONTA_DA_EMPRESA = "Conta da empresa";
 

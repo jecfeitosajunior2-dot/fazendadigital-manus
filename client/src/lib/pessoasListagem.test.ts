@@ -40,9 +40,12 @@ describe("pessoasListagem — cadastro central no lugar de Gerenciar Compradores
       "Situação",
       "Ações",
     ]);
-    expect(pessoasPage).toContain("Parceiros (Clientes/Fornecedores e Funcionários)");
+    expect(pessoasPage).toContain("Parceiros");
+    expect(pessoasPage).not.toContain("Parceiros (Clientes/Fornecedores e Funcionários)");
     expect(pessoasPage).toContain("Novo Parceiro");
     expect(pessoasPage).toContain("Cadastrar Parceiro");
+    expect(pessoasPage).toContain('form.tipo === "funcionario"');
+    expect(pessoasPage).toContain('formulario.tipo === "funcionario"');
     expect(pessoasPage).toContain("Editar Parceiro");
     expect(pessoasPage).toContain("Descartar alterações?");
     expect(pessoasPage).toContain("FINANCEIRO_PESSOAS_CADASTRO_PATH");

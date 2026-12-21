@@ -418,12 +418,16 @@ export function filtrarLinhasContasAPagar(
 
 export function ordenarLinhasContasAPagar(
   linhas: ReadonlyArray<LinhaContasAPagar>,
+  asc = true,
 ): LinhaContasAPagar[] {
   return [...linhas].sort((a, b) => {
     if (a.vencimento == null && b.vencimento == null) return a.tituloId - b.tituloId;
     if (a.vencimento == null) return 1;
     if (b.vencimento == null) return -1;
-    if (a.vencimento !== b.vencimento) return a.vencimento < b.vencimento ? -1 : 1;
+    if (a.vencimento !== b.vencimento) {
+      const cmp = a.vencimento < b.vencimento ? -1 : 1;
+      return asc ? cmp : -cmp;
+    }
     if (a.tituloId !== b.tituloId) return a.tituloId - b.tituloId;
     return (a.parcelaNumero ?? 0) - (b.parcelaNumero ?? 0);
   });
