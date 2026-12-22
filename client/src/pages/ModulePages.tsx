@@ -3,7 +3,6 @@ import { useLocation, useSearch } from "wouter";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import AppLayout from "@/components/AppLayout";
-import ListExportButtons from "@/components/ListExportButtons";
 import {
   ACOES_MENU_FAZENDA,
   COLUNAS_LISTA_FAZENDAS,
@@ -20,12 +19,11 @@ import {
 import { FazendaSubdivisoesPanel } from "@/components/FazendaSubdivisoesPanel";
 import {
   ActivateActionIcon,
+  AddActionIcon,
   DeleteActionIcon,
   EditActionIcon,
   FarmRowActionButtons,
   InactivateActionIcon,
-  TableIconButton,
-  ViewActionIcon,
 } from "@/components/icons/FarmActionIcons";
 import TableHorizontalScroll from "@/components/TableHorizontalScroll";
 import TablePaginationFooter, { type TablePageSize } from "@/components/TablePaginationFooter";
@@ -47,25 +45,26 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { formatDateBR, periodoMesAtual } from "@/lib/date-utils";
+import { formatDateBR, formatDateInputLocal, periodoMesAtual } from "@/lib/date-utils";
+import { FaixaFiltrosListaCv } from "@/components/FaixaFiltrosListaCv";
+import {
+  intervaloFiltroVencimento,
+  type FiltroVencimentoReceber,
+} from "@/lib/contasAReceberListagem";
 import { normalizeOperacaoData } from "@/lib/compraVendaResumo";
 import {
   FILTRO_TODOS,
   filtrarVendasListagem,
   isVendaStatus,
   labelStatusVenda,
-  linhasExportVendasListagem,
-  opcoesCompradorVenda,
   opcoesStatusVenda,
-  modoTotaisRodapeVendas,
   precoMedioKgVendaListagem,
   resumirVendasListagem,
   statusQueryVendasListagem,
-  VENDAS_LISTAGEM_EXPORT_HEADERS,
   vendasParaTotaisRodape,
 } from "@/lib/vendasListagem";
 import {
-  COMPRAS_LISTAGEM_EXPORT_HEADERS,
+  compraTemIdentificacaoPendente,
   comprasParaTotaisRodape,
   custoMedioKgCompraListagem,
   FILTRO_IDENTIFICACAO_PENDENTE,
@@ -76,15 +75,7 @@ import {
   formatarDataCompraListagem,
   formatarMoedaCelulaCompras,
   formatarPesoCelulaCompras,
-  formatarPesoRodapeCompras,
-  formatarQuantidadeRodapeCompras,
   formatarValorRodapeCompras,
-  intervaloDatasListagemInvalido,
-  linhasExportComprasListagem,
-  modoTotaisRodapeCompras,
-  nomeArquivoExportComprasListagem,
-  opcoesFornecedorCompra,
-  opcoesIdentificacaoCompra,
   opcoesStatusCompra,
   ordenarComprasListagemPorData,
   paginarComprasListagem,
@@ -96,6 +87,9 @@ import {
 import {
   COMPRA_VENDA_COMPRA_NOVA_PATH,
   compraVendaCompraDetalhePath,
+  compraVendaCompraEditarPath,
+  compraVendaCompraDocumentosPath,
+  compraVendaCompraRecebimentoPath,
   COMPRA_VENDA_VENDA_NOVA_PATH,
   compraVendaVendaDetalhePath,
   parseRetornoCompraVendaVisaoGeral,
@@ -103,7 +97,7 @@ import {
 import { useDeleteFazenda } from "@/hooks/useDeleteFazenda";
 import FazendaDeleteBlockedDialog from "@/components/FazendaDeleteBlockedDialog";
 import FazendaOverviewSelect from "@/components/FazendaOverviewSelect";
-import { FD_PRIMARY, FormDatePicker, FormLabel, FormSelect } from "@/components/FormFields";
+import { FD_PRIMARY, FormSelect } from "@/components/FormFields";
 import { listaAnimaisComRetornoVisaoGeral, mapaRebanhoComRetornoVisaoGeral } from "@/lib/rebanhoRoutes";
 import CancelarVendaDialog from "@/components/venda/CancelarVendaDialog";
 import { labelStatusComercialCompra } from "@shared/compraIdentificacao";
@@ -2008,28 +2002,49 @@ export function NutritionTroughsPage() {
 // MÓDULO COMPRA E VENDA
 // ============================================================
 
-function CompraVendaCartEmptyIcon() {
+const FONTE_LISTA_CV = "'Inter', sans-serif";
+const estiloTituloListaCv = { fontFamily: FONTE_LISTA_CV, fontSize: "24px", fontWeight: 600, color: "#172033" };
+const estiloCabecalhoCv = { fontFamily: FONTE_LISTA_CV, fontSize: "12px", fontWeight: 500 };
+const estiloInfoCv = { fontFamily: FONTE_LISTA_CV, fontSize: "14px", fontWeight: 400 };
+const estiloBotaoNovaCv = { backgroundColor: "#4ECDC4", fontFamily: FONTE_LISTA_CV, fontSize: "14px", fontWeight: 600, textTransform: "uppercase" as const };
+const campoBuscaListaCv = "min-h-[44px] w-56 rounded border border-gray-200 bg-white pl-10 pr-3 text-gray-700 outline-none focus:border-[#4ECDC4] disabled:bg-gray-50 disabled:text-gray-400";
+
+function MenuAcoesListaCv({
+  nome,
+  itens,
+}: {
+  nome: string;
+  itens: { label: string; onClick: () => void; tom?: "editar" | "cancelar" | "identificar" }[];
+}) {
+  if (itens.length === 0) return null;
   return (
-    <svg
-      viewBox="0 0 32 32"
-      aria-hidden="true"
-      className="w-12 h-12 mx-auto mb-3 text-[#B0BEC5]"
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M5.1 8.65h18.25L20.1 20.1H7.15L5.1 8.65Z" strokeWidth="2.8" />
-      <path d="M23.35 8.65 26.9 3.35h2.45" strokeWidth="2.9" />
-      <path d="M20.1 20.1c3.35 1.85 4.4 3.75 3.15 5.75H6.55" strokeWidth="2.9" />
-      <path d="M9.7 9.25v10.3" strokeWidth="2" opacity=".9" />
-      <path d="M14.2 9.25v10.3" strokeWidth="2" opacity=".9" />
-      <path d="M18.7 9.25v10.3" strokeWidth="2" opacity=".9" />
-      <path d="M6 13.45h15.95" strokeWidth="2" opacity=".9" />
-      <path d="M6.8 17.45h14.05" strokeWidth="2" opacity=".9" />
-      <circle cx="9.25" cy="28.15" r="2.2" strokeWidth="2.6" />
-      <circle cx="22.35" cy="28.15" r="2.2" strokeWidth="2.6" />
-    </svg>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex h-10 w-10 items-center justify-center rounded text-gray-600 hover:bg-gray-100 hover:text-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4ECDC4]"
+          aria-label={`Ações de ${nome}`}
+        >
+          <span className="material-icons text-[20px]">more_vert</span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" side="bottom" collisionPadding={8} className="min-w-[150px] z-[100]">
+        {itens.map(item => (
+          <DropdownMenuItem
+            key={item.label}
+            className={`text-[12px] cursor-pointer gap-2 focus:text-white data-[highlighted]:text-white ${item.tom === "cancelar" ? "text-[#C9844A]" : "text-[#586168]"}`}
+            onClick={item.onClick}
+          >
+            {item.tom === "identificar"
+              ? <AddActionIcon size={16} style={{ color: "currentColor" }} />
+              : item.tom === "editar"
+                ? <EditActionIcon size={16} style={{ color: "currentColor" }} />
+                : <InactivateActionIcon size={16} style={{ color: "currentColor" }} />}
+            {item.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -2037,11 +2052,9 @@ export function PurchasesPage() {
   const [, setLocation] = useLocation();
   const searchString = useSearch();
   const [busca, setBusca] = useState("");
-  const [filtros, setFiltros] = useState<FiltrosComprasTela>(filtrosSecundariosComprasVazios());
   const [aplicados, setAplicados] = useState<FiltrosComprasTela>(filtrosSecundariosComprasVazios());
-  const [maisFiltros, setMaisFiltros] = useState(false);
   const [fazendaId, setFazendaId] = useState("");
-  const [fazendaInitDone, setFazendaInitDone] = useState(false);
+  const [filtroPeriodo, setFiltroPeriodo] = useState<FiltroVencimentoReceber>({ modo: "todas" });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<TablePageSize>(10);
   const [sortAsc, setSortAsc] = useState(false);
@@ -2049,13 +2062,13 @@ export function PurchasesPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const utils = trpc.useUtils();
   const { data: fazendas = [] } = trpc.fazendas.list.useQuery();
-  const { data: fornecedores = [] } = trpc.pessoas.list.useQuery({ tipo: "fornecedor" });
   const fazendaNum = fazendaId ? Number(fazendaId) : 0;
+  const mostrarColunaFazenda = fazendaNum <= 0;
   const statusQuery = statusQueryComprasListagem(aplicados.status);
-  const { data: compras, refetch, isLoading } = trpc.compras.list.useQuery(
-    { fazendaId: fazendaNum, status: statusQuery },
-    { enabled: fazendaNum > 0 },
-  );
+  const { data: compras, refetch, isLoading } = trpc.compras.list.useQuery({
+    ...(fazendaNum > 0 ? { fazendaId: fazendaNum } : {}),
+    ...(statusQuery ? { status: statusQuery } : {}),
+  });
   const cancelarMut = trpc.compras.cancelar.useMutation();
   const retornoVisaoGeral = useMemo(() => {
     const params = new URLSearchParams(searchString.startsWith("?") ? searchString.slice(1) : searchString);
@@ -2063,55 +2076,57 @@ export function PurchasesPage() {
   }, [searchString]);
 
   useEffect(() => {
-    if (fazendaInitDone || !fazendas.length) return;
-    const ids = fazendas.map(f => f.id);
-    const stored = readPersistedRebanhoFazendaId(ids);
-    const resolved = stored || (fazendas.length === 1 ? String(fazendas[0]!.id) : "");
-    if (resolved) {
-      setFazendaId(resolved);
-      persistRebanhoFazendaId(resolved);
-    }
-    setFazendaInitDone(true);
-  }, [fazendas, fazendaInitDone]);
-
-  useEffect(() => {
     const daQuery = filtrosComprasDaQuery(searchString);
     if (!daQuery) return;
-    setFiltros(daQuery);
     setAplicados(daQuery);
+    if (daQuery.periodoDe || daQuery.periodoAte) {
+      setFiltroPeriodo({ modo: "personalizado", de: daQuery.periodoDe, ate: daQuery.periodoAte });
+    }
     setPage(1);
-    if (daQuery.identificacao === FILTRO_IDENTIFICACAO_PENDENTE) setMaisFiltros(true);
   }, [searchString]);
-
-  const limparFiltrosSecundarios = () => {
-    const vazios = filtrosSecundariosComprasVazios();
-    setFiltros(vazios);
-    setAplicados(vazios);
-    setBusca("");
-    setMaisFiltros(false);
-    setPage(1);
-  };
 
   const mudarFazenda = (value: string) => {
     setFazendaId(value);
-    if (value) persistRebanhoFazendaId(value);
-    else persistRebanhoFazendaId("");
-    limparFiltrosSecundarios();
-  };
-
-  const aplicarFiltros = () => {
-    if (fazendaNum <= 0) return;
-    if (intervaloDatasListagemInvalido(filtros.periodoDe, filtros.periodoAte)) {
-      toast.error("Data inicial não pode ser maior que a data final.");
-      return;
-    }
-    setAplicados({ ...filtros });
     setPage(1);
   };
 
+  const mudarPeriodoCompra = (proximo: FiltroVencimentoReceber) => {
+    setFiltroPeriodo(proximo);
+    const intervalo = intervaloFiltroVencimento(proximo, formatDateInputLocal());
+    const next = {
+      ...aplicados,
+      periodoDe: intervalo?.de ?? "",
+      periodoAte: intervalo?.ate ?? "",
+    };
+    setAplicados(next);
+    setPage(1);
+  };
+
+  const mudarStatusCompra = (status: string) => {
+    const identificacao = status === FILTRO_IDENTIFICACAO_PENDENTE ? FILTRO_IDENTIFICACAO_PENDENTE : "";
+    const next = {
+      ...aplicados,
+      status: identificacao ? "" : status === FILTRO_TODOS ? "" : status,
+      identificacao,
+    };
+    setAplicados(next);
+    setPage(1);
+  };
+
+  const nomePorFazenda = useMemo(
+    () => new Map(fazendas.map(fazenda => [fazenda.id, fazenda.nome])),
+    [fazendas],
+  );
+  const comprasComFazenda = useMemo(
+    () => (compras ?? []).map(compra => ({
+      ...compra,
+      fazendaNome: compra.fazendaId != null ? nomePorFazenda.get(compra.fazendaId) ?? null : null,
+    })),
+    [compras, nomePorFazenda],
+  );
   const filtradas = useMemo(
     () =>
-      filtrarComprasListagem(compras ?? [], {
+      filtrarComprasListagem(comprasComFazenda, {
         busca,
         periodoDe: aplicados.periodoDe,
         periodoAte: aplicados.periodoAte,
@@ -2120,7 +2135,7 @@ export function PurchasesPage() {
         identificacao: aplicados.identificacao,
         fazendaId: fazendaNum > 0 ? fazendaNum : null,
       }),
-    [compras, busca, aplicados, fazendaNum],
+    [comprasComFazenda, busca, aplicados, fazendaNum],
   );
   const ordenadas = useMemo(
     () => ordenarComprasListagemPorData(filtradas, sortAsc),
@@ -2131,55 +2146,31 @@ export function PurchasesPage() {
     const statusFiltro = aplicados.status || FILTRO_TODOS;
     const linhas = comprasParaTotaisRodape(filtradas, statusFiltro);
     return {
-      modo: modoTotaisRodapeCompras(statusFiltro),
       resumo: resumirComprasListagem(linhas),
-      excluidas: filtradas.filter(compra => compra.status === "cancelado").length,
     };
   }, [filtradas, aplicados.status]);
-  const opcoesFornecedor = useMemo(
-    () => opcoesFornecedorCompra(fornecedores).filter(o => o.value !== FILTRO_TODOS),
-    [fornecedores],
-  );
   const opcoesStatus = useMemo(
-    () => opcoesStatusCompra().filter(o => o.value !== FILTRO_TODOS),
+    () => [
+      ...opcoesStatusCompra(),
+      { value: FILTRO_IDENTIFICACAO_PENDENTE, label: "Identificação pendente" },
+    ],
     [],
   );
-  const opcoesIdentificacao = useMemo(
-    () => opcoesIdentificacaoCompra().filter(o => o.value !== FILTRO_TODOS),
-    [],
-  );
-  const fazendaSelecionada = fazendaNum > 0;
-  const fazendaSelecionadaNome = fazendas.find(f => String(f.id) === fazendaId)?.nome;
-  const exportDisabled = !fazendaSelecionada || filtradas.length === 0;
-  const exportFilenameBase = nomeArquivoExportComprasListagem(fazendaSelecionadaNome);
-  const tituloQuadro = fazendaSelecionadaNome ? `Compras — ${fazendaSelecionadaNome}` : "Compras";
-  const exportTitleLine = `${(fazendaSelecionadaNome || "").trim() || "Fazenda"} — Compras`;
-  const exportLinhas = fazendaSelecionada
-    ? linhasExportComprasListagem(ordenadas, aplicados.status || FILTRO_TODOS)
-    : [];
-  const exportAlinhamento = [
-    "center",
-    "center",
-    "center",
-    "center",
-    "center",
-    "center",
-    "center",
-  ] as const;
-  const disabledHint = "Selecione uma fazenda para usar este filtro";
+  const statusFaixa = aplicados.identificacao === FILTRO_IDENTIFICACAO_PENDENTE
+    ? FILTRO_IDENTIFICACAO_PENDENTE
+    : (aplicados.status || FILTRO_TODOS);
   const totalPages = Math.max(1, Math.ceil(filtradas.length / pageSize));
   const temFiltroSecundario = Boolean(
     busca.trim()
-    || aplicados.fornecedorId
     || aplicados.periodoDe
     || aplicados.periodoAte
     || statusQuery
-    || aplicados.identificacao === FILTRO_IDENTIFICACAO_PENDENTE,
+    || aplicados.identificacao === FILTRO_IDENTIFICACAO_PENDENTE
+    || fazendaNum > 0,
   );
-  const emptySemFazenda = fazendaInitDone && !fazendaSelecionada;
-  const emptyTotal = !isLoading && fazendaSelecionada && (compras?.length ?? 0) === 0 && !temFiltroSecundario;
+  const emptyTotal = !isLoading && (compras?.length ?? 0) === 0 && !temFiltroSecundario;
   const emptyFiltro =
-    !isLoading && fazendaSelecionada && filtradas.length === 0 && (temFiltroSecundario || (compras?.length ?? 0) > 0);
+    !isLoading && filtradas.length === 0 && (temFiltroSecundario || (compras?.length ?? 0) > 0);
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
@@ -2213,228 +2204,57 @@ export function PurchasesPage() {
           <span className="text-[13px]">Voltar</span>
         </button>
       ) : null}
-      <div className="bg-white border border-gray-200 rounded shadow-sm overflow-hidden min-w-0">
-        <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100">
-          <h1
-            className="text-[20px] font-semibold text-gray-900 shrink-0"
-            style={{ fontFamily: "Fraunces, serif" }}
-          >
-            {tituloQuadro}
-          </h1>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-                type="button"
-              onClick={() => setLocation(COMPRA_VENDA_COMPRA_NOVA_PATH)}
-              className="inline-flex items-center gap-1.5 px-4 rounded-lg text-white text-[12px] font-semibold hover:brightness-95 active:scale-[0.97] transition shrink-0 min-h-[44px]"
-              style={{ backgroundColor: FD_PRIMARY }}
-            >
-              <span className="material-icons text-[16px]">add</span>
-              <span className="hidden sm:inline">Nova Compra</span>
-              <span className="sm:hidden">Nova</span>
-            </button>
-            <ListExportButtons
-              title={tituloQuadro}
-              filename={exportFilenameBase}
-              headers={[...COMPRAS_LISTAGEM_EXPORT_HEADERS]}
-              rows={exportLinhas}
-              pdfHeaders={[...COMPRAS_LISTAGEM_EXPORT_HEADERS]}
-              pdfRows={exportLinhas}
-              pdfColumnAligns={[...exportAlinhamento]}
-              fazendaNome={fazendaSelecionadaNome}
-              variant="secondary"
-              disabled={exportDisabled}
-              disabledTitle={
-                !fazendaSelecionada
-                  ? "Selecione uma fazenda para exportar."
-                  : "Nenhuma compra disponível para exportação."
-              }
-              spreadsheetSheetName="Compras"
-              spreadsheetReportTitle={() => exportTitleLine}
-              spreadsheetBlankAfterMeta={false}
-              spreadsheetAutoFilter={false}
-              spreadsheetPlainHeader
-              spreadsheetTextCols={[0, 1, 2, 3, 4, 5, 6]}
-              spreadsheetColumnAligns={[...exportAlinhamento]}
-              spreadsheetFooterRowCount={exportLinhas.length > 0 ? 1 : 0}
-              pdfShowRegistrosSubtitle={false}
-              pdfIncludeSpreadsheetTitle={false}
-              spreadsheetAllowEmpty
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h1 style={estiloTituloListaCv}>Compras</h1>
+        <div className="flex items-center gap-3 flex-wrap">
+          <label className="relative block">
+            <span className="material-icons pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-gray-400">search</span>
+            <input
+              type="text"
+              value={busca}
+              onChange={e => {
+                setBusca(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Pesquisar"
+              aria-label="Pesquisar"
+              className={campoBuscaListaCv}
+              style={estiloInfoCv}
             />
-            </div>
-        </div>
-
-        {fazendaInitDone && (
-          <div className="px-5 py-3 border-b border-gray-100 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="min-w-0">
-                <label className={vendaFiltroLabelCls}>Fazenda</label>
-                <VendaFilterSelect
-                  value={fazendaId}
-                  onChange={mudarFazenda}
-                  placeholder="Selecione uma fazenda"
-                  options={fazendas.map(f => ({ value: String(f.id), label: f.nome }))}
-                />
-              </div>
-              <div className="min-w-0">
-                <label className={vendaFiltroLabelCls}>Fornecedor</label>
-                <VendaFilterSelect
-                  value={filtros.fornecedorId}
-                  onChange={v => setFiltros(f => ({ ...f, fornecedorId: v }))}
-                  placeholder={fazendaSelecionada ? "Todos" : "Selecione primeiro uma Fazenda"}
-                  disabled={!fazendaSelecionada}
-                  options={opcoesFornecedor}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div
-                className={cn("min-w-0", !fazendaSelecionada && "opacity-60 pointer-events-none")}
-                title={!fazendaSelecionada ? disabledHint : undefined}
-              >
-                <FormLabel>Data inicial</FormLabel>
-                <FormDatePicker
-                  value={filtros.periodoDe}
-                  onChange={v => setFiltros(f => ({ ...f, periodoDe: v }))}
-                />
-              </div>
-              <div
-                className={cn("min-w-0", !fazendaSelecionada && "opacity-60 pointer-events-none")}
-                title={!fazendaSelecionada ? disabledHint : undefined}
-              >
-                <FormLabel>Data final</FormLabel>
-                <FormDatePicker
-                  value={filtros.periodoAte}
-                  onChange={v => setFiltros(f => ({ ...f, periodoAte: v }))}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className={vendaFiltroLabelCls}>Buscar</label>
-              <div className="relative">
-                <span className="material-icons absolute left-2 top-1/2 -translate-y-1/2 text-[16px] text-gray-400 pointer-events-none">
-                  search
-                </span>
-                <input
-                  type="text"
-                  value={busca}
-                  onChange={e => {
-                    setBusca(e.target.value);
-                    setPage(1);
-                  }}
-                  placeholder="Buscar por fornecedor ou data"
-                  className={`${vendaFiltroInputCls} pl-8 pr-3`}
-                  disabled={!fazendaSelecionada}
-                  title={!fazendaSelecionada ? disabledHint : undefined}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setMaisFiltros(o => !o)}
-                disabled={!fazendaSelecionada}
-                title={!fazendaSelecionada ? disabledHint : undefined}
-                className="inline-flex items-center gap-1 text-[12px] font-medium text-gray-600 hover:text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-gray-600 min-h-[34px] px-2"
-              >
-                <span className="material-icons text-[16px]">
-                  {maisFiltros ? "expand_less" : "expand_more"}
-                </span>
-                Mais filtros
-              </button>
-              <button
-                type="button"
-                onClick={limparFiltrosSecundarios}
-                disabled={!fazendaSelecionada}
-                title={!fazendaSelecionada ? disabledHint : undefined}
-                className="px-4 py-1.5 rounded text-[12px] font-semibold border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white min-h-[34px]"
-              >
-                Limpar
-              </button>
-              <button
-                type="button"
-                onClick={aplicarFiltros}
-                disabled={!fazendaSelecionada}
-                title={!fazendaSelecionada ? disabledHint : undefined}
-                className="px-5 py-1.5 rounded text-[12px] font-semibold text-white hover:brightness-95 transition disabled:opacity-50 disabled:cursor-not-allowed min-h-[34px]"
-                style={{ backgroundColor: FD_PRIMARY }}
-              >
-                Filtrar
-              </button>
-            </div>
-
-            {maisFiltros && fazendaSelecionada ? (
-              <div className="pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                <div className="min-w-0">
-                  <label className={vendaFiltroLabelCls}>Status</label>
-                  <VendaFilterSelect
-                    value={filtros.status === "pendente" ? "" : filtros.status}
-                    onChange={v => {
-                      setFiltros(f => ({ ...f, status: v }));
-                      setAplicados(f => ({ ...f, status: v }));
-                      setPage(1);
-                    }}
-                    placeholder="Todos"
-                    options={opcoesStatus}
-                  />
-          </div>
-                <div className="min-w-0">
-                  <label className={vendaFiltroLabelCls}>Identificação</label>
-                  <VendaFilterSelect
-                    value={filtros.identificacao}
-                    onChange={v => {
-                      setFiltros(f => ({ ...f, identificacao: v }));
-                      setAplicados(f => ({ ...f, identificacao: v }));
-                      setPage(1);
-                    }}
-                    placeholder="Todas"
-                    options={opcoesIdentificacao}
-                  />
-                </div>
-              </div>
-            ) : null}
-          </div>
-        )}
-
-        {emptySemFazenda ? (
-          <div className="py-14 px-6 text-center">
-            <CompraVendaCartEmptyIcon />
-            <h2 className="text-[16px] font-semibold text-gray-900">
-              Selecione uma fazenda para visualizar as compras.
-            </h2>
-            <p className="text-[13px] text-gray-600 mt-2 max-w-md mx-auto">
-              Selecione uma fazenda no filtro acima para consultar e registrar compras.
-            </p>
-          </div>
-        ) : emptyTotal ? (
-          <div className="py-14 px-6 text-center">
-            <CompraVendaCartEmptyIcon />
-            <h2 className="text-[16px] font-semibold text-gray-900">Nenhuma compra registrada</h2>
-            <p className="text-[13px] text-gray-600 mt-2 max-w-md mx-auto">
-              Registre a primeira compra de animais informando fornecedor, quantidade e valor total.
-            </p>
-          </div>
-        ) : emptyFiltro ? (
-          <div className="py-14 px-6 text-center">
-            <span className="material-icons text-[40px] text-gray-300 block mb-3">search_off</span>
-            <h2 className="text-[16px] font-semibold text-gray-900">
-              Nenhuma compra encontrada com os filtros aplicados.
-            </h2>
-            <p className="text-[13px] text-gray-600 mt-2 max-w-md mx-auto">
-              Revise os filtros ou limpe a busca para visualizar outros registros.
-            </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
-              <button
-                type="button"
-                onClick={limparFiltrosSecundarios}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-semibold border border-gray-300 text-gray-700 bg-white hover:bg-gray-50"
-              >
-                Limpar filtros
+          </label>
+          <button
+            type="button"
+            onClick={() => setLocation(COMPRA_VENDA_COMPRA_NOVA_PATH)}
+            className="flex items-center justify-center gap-1 px-3 py-1.5 min-h-[44px] rounded text-white"
+            style={estiloBotaoNovaCv}
+          >
+            <span className="material-icons text-[14px]">add</span>
+            Nova Compra
           </button>
         </div>
       </div>
+
+      <FaixaFiltrosListaCv
+        filtroPeriodo={filtroPeriodo}
+        onPeriodo={mudarPeriodoCompra}
+        fazendaId={fazendaId}
+        fazendas={fazendas}
+        onFazenda={mudarFazenda}
+        status={statusFaixa}
+        opcoesStatus={opcoesStatus}
+        onStatus={mudarStatusCompra}
+        totalTexto={formatarValorRodapeCompras(totaisRodape.resumo.valor)}
+      />
+
+      <div className="bg-white rounded shadow-sm border border-gray-100">
+        {emptyTotal ? (
+          <p className="px-3 py-6 text-center text-gray-400" style={estiloInfoCv}>
+            Nenhuma compra registrada.
+          </p>
+        ) : emptyFiltro ? (
+          <p className="px-3 py-6 text-center text-gray-400" style={estiloInfoCv}>
+            Nenhuma compra encontrada.
+          </p>
         ) : isLoading ? (
           <div className="px-5 py-12 text-center">
             <p className="text-[12px] text-gray-400">Carregando...</p>
@@ -2445,39 +2265,6 @@ export function PurchasesPage() {
             footer={
               filtradas.length > 0 ? (
                 <div className="border-t border-gray-100">
-                  <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600 bg-gray-50/60">
-                    <span>
-                      {totaisRodape.modo === "canceladas"
-                        ? "Canceladas — "
-                        : totaisRodape.modo === "pendentes"
-                          ? "Pendentes — "
-                          : null}
-                      Compras:{" "}
-                      <span className="font-semibold text-gray-800 tabular-nums">
-                        {formatarQuantidadeRodapeCompras(totaisRodape.resumo.compras)}
-                      </span>
-                      <span className="text-gray-400 mx-1.5">·</span>
-                      Animais:{" "}
-                      <span className="font-semibold text-gray-800 tabular-nums">
-                        {formatarQuantidadeRodapeCompras(totaisRodape.resumo.animais)}
-                      </span>
-                      <span className="text-gray-400 mx-1.5">·</span>
-                      Peso:{" "}
-                      <span className="font-semibold text-gray-800 tabular-nums">
-                        {formatarPesoRodapeCompras(totaisRodape.resumo.peso)}
-                      </span>
-                      <span className="text-gray-400 mx-1.5">·</span>
-                      {totaisRodape.modo === "efetivo" ? "Valor total" : "Valor"}:{" "}
-                      <span className="font-semibold text-gray-800 tabular-nums">
-                        {formatarValorRodapeCompras(totaisRodape.resumo.valor)}
-                      </span>
-                    </span>
-                    {totaisRodape.modo === "efetivo" && totaisRodape.excluidas > 0 ? (
-                      <span className="text-[10px] text-gray-500">
-                        Canceladas não incluídas nos totais
-                      </span>
-                    ) : null}
-                  </div>
                   <TablePaginationFooter
                     pageSize={pageSize}
                     page={page}
@@ -2493,48 +2280,55 @@ export function PurchasesPage() {
               ) : null
             }
           >
-            <table className="w-full min-w-[860px] table-fixed text-[12px] border-collapse">
+            <table className={`w-full table-fixed border-collapse ${mostrarColunaFazenda ? "min-w-[1160px]" : "min-w-[960px]"}`} style={estiloInfoCv}>
               <colgroup>
-                <col style={{ width: "110px" }} />
-                <col />
+                <col style={{ width: "112px" }} />
+                {mostrarColunaFazenda ? <col style={{ width: "200px" }} /> : null}
+                <col style={{ width: "200px" }} />
                 <col style={{ width: "88px" }} />
-                <col style={{ width: "110px" }} />
-                <col style={{ width: "120px" }} />
-                <col style={{ width: "130px" }} />
-                <col style={{ width: "110px" }} />
-                <col style={{ width: "72px" }} />
+                <col style={{ width: "112px" }} />
+                <col style={{ width: "124px" }} />
+                <col style={{ width: "132px" }} />
+                <col style={{ width: "112px" }} />
+                <col style={{ width: "80px" }} />
               </colgroup>
-              <thead className="bg-gray-100 border-b border-gray-200">
+              <thead className="bg-gray-50 border-b border-gray-200">
                 <tr>
-                  <th className="px-4 py-3 text-center">
+                  <th className="px-3 py-2 text-left align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     <button
                       type="button"
                       onClick={() => setSortAsc(a => !a)}
-                      className="inline-flex items-center justify-center gap-0.5 text-[10px] font-semibold text-gray-500 uppercase tracking-wide mx-auto"
+                      className="inline-flex items-center justify-start gap-0.5 uppercase text-gray-500"
+                      style={estiloCabecalhoCv}
                     >
                       Data
                       <VendaSortIcon active asc={sortAsc} />
                     </button>
                   </th>
-                  <th className="px-4 py-3 text-left text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
+                  {mostrarColunaFazenda ? (
+                    <th className="px-3 py-2 text-left align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
+                      Fazenda
+                    </th>
+                  ) : null}
+                  <th className="px-3 py-2 text-left align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     Fornecedor
                   </th>
-                  <th className="px-4 py-3 text-center text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
+                  <th className="px-3 py-2 text-center align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     Animais
                   </th>
-                  <th className="px-4 py-3 text-center text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
+                  <th className="px-3 py-2 text-center align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     Peso
                   </th>
-                  <th className="px-4 py-3 text-center text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
+                  <th className="px-3 py-2 text-center align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     R$/kg médio
                   </th>
-                  <th className="px-4 py-3 text-center text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
+                  <th className="px-3 py-2 text-center align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     Valor Total
                   </th>
-                  <th className="px-4 py-3 text-center text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
-                    Status
+                  <th className="px-3 py-2 text-center align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
+                    Situação
                   </th>
-                  <th className="px-3 py-3 text-center text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
+                  <th className="px-3 py-2 text-center align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     Ações
                   </th>
               </tr>
@@ -2543,13 +2337,23 @@ export function PurchasesPage() {
                 {pageItems.map(c => (
                   <tr
                     key={c.id}
-                    className="border-t border-gray-100 hover:bg-gray-50/60 cursor-pointer transition-colors"
-                    onClick={() => setLocation(compraVendaCompraDetalhePath(c.id))}
+                    className="border-t border-gray-100 hover:bg-gray-50/60 transition-colors"
                   >
-                    <td className="px-4 py-2.5 text-center text-gray-700 whitespace-nowrap">
+                    <td className="px-4 py-2.5 text-left text-gray-700 whitespace-nowrap">
                       {formatarDataCompraListagem(c.data)}
                     </td>
-                    <td className="px-4 py-2.5 text-gray-800 font-medium">{c.fornecedor || "—"}</td>
+                    {mostrarColunaFazenda ? (
+                      <td className="px-4 py-2.5 text-gray-700 whitespace-nowrap">{c.fazendaNome || "—"}</td>
+                    ) : null}
+                    <td className="px-4 py-2.5 text-left whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => setLocation(compraVendaCompraDetalhePath(c.id))}
+                        className="block max-w-full truncate text-left text-[#0E7490] hover:underline"
+                      >
+                        {c.fornecedor || "—"}
+                      </button>
+                    </td>
                     <td className="px-4 py-2.5 text-center text-gray-700 tabular-nums">
                       {formatarAnimaisCelulaCompras(c)}
                     </td>
@@ -2576,29 +2380,37 @@ export function PurchasesPage() {
                         {labelStatusComercialCompra(c.status)}
                       </span>
                     </td>
-                    <td className="px-3 py-2.5 text-center" onClick={e => e.stopPropagation()}>
-                      <div className="flex items-center justify-center gap-0.5">
-                        <TableIconButton
-                          label="Ver detalhes"
-                          onClick={() => setLocation(compraVendaCompraDetalhePath(c.id))}
-                          tone="view"
-                          compact
-                        >
-                          <ViewActionIcon size={16} />
-                        </TableIconButton>
-                        {c.podeCancelar ? (
-                          <TableIconButton
-                            label="Cancelar compra"
-                            onClick={() => {
-                              setSubmitError(null);
-                              setCancelarId(c.id);
-                            }}
-                            tone="warning"
-                            compact
-                          >
-                            <InactivateActionIcon size={16} />
-                          </TableIconButton>
-                        ) : null}
+                    <td className="px-3 py-2.5 text-center">
+                      <div className="flex items-center justify-center">
+                        <MenuAcoesListaCv
+                          nome={c.fornecedor || "compra"}
+                          itens={[
+                            ...(compraTemIdentificacaoPendente(c) ? [{
+                              label: "Identificar animais",
+                              tom: "identificar" as const,
+                              onClick: () => setLocation(compraVendaCompraRecebimentoPath(c.id)),
+                            }] : []),
+                            {
+                              label: "Documentos",
+                              tom: "editar" as const,
+                              onClick: () => setLocation(compraVendaCompraDocumentosPath(c.id)),
+                            },
+                            ...(c.podeCancelar ? [
+                              {
+                                label: "Editar",
+                                tom: "editar" as const,
+                                onClick: () => setLocation(compraVendaCompraEditarPath(c.id)),
+                              },
+                              {
+                                label: "Cancelar compra",
+                                onClick: () => {
+                                  setSubmitError(null);
+                                  setCancelarId(c.id);
+                                },
+                              },
+                            ] : []),
+                          ]}
+                        />
                       </div>
                   </td>
                 </tr>
@@ -2625,7 +2437,7 @@ export function PurchasesPage() {
 const VENDA_FILTRO_SELECT_EMPTY = "__empty__";
 const vendaFiltroLabelCls = "block text-[11px] font-medium text-gray-600 mb-1";
 const vendaFiltroTriggerCls =
-  "w-full h-auto min-h-0 py-1.5 border-gray-300 text-[12px] text-gray-700 shadow-none focus-visible:ring-0";
+  "w-full h-11 min-h-[44px] py-1.5 border-gray-200 text-[14px] text-gray-700 shadow-none focus-visible:ring-0";
 const vendaFiltroInputCls =
   "border border-gray-300 rounded px-3 py-1.5 text-[12px] text-gray-700 bg-white w-full min-w-0 focus:outline-none focus:border-[#4ECDC4] transition-colors disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed";
 
@@ -2713,60 +2525,45 @@ export function SalesPage() {
   const [, setLocation] = useLocation();
   const searchString = useSearch();
   const [busca, setBusca] = useState("");
-  const [filtros, setFiltros] = useState<FiltrosVendaTela>(FILTROS_VENDA_VAZIOS);
   const [aplicados, setAplicados] = useState<FiltrosVendaTela>(FILTROS_VENDA_VAZIOS);
-  const [maisFiltros, setMaisFiltros] = useState(false);
   const [fazendaId, setFazendaId] = useState("");
-  const [fazendaInitDone, setFazendaInitDone] = useState(false);
+  const [filtroPeriodo, setFiltroPeriodo] = useState<FiltroVencimentoReceber>({ modo: "todas" });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<TablePageSize>(10);
   const [sortAsc, setSortAsc] = useState(false);
   const { data: fazendas = [] } = trpc.fazendas.list.useQuery();
   const fazendaNum = fazendaId ? Number(fazendaId) : 0;
+  const mostrarColunaFazenda = fazendaNum <= 0;
   const statusQuery = statusQueryVendasListagem(aplicados.status);
-  const { data: vendas, isLoading } = trpc.vendas.list.useQuery(
-    { fazendaId: fazendaNum, status: statusQuery },
-    { enabled: fazendaNum > 0 },
-  );
+  const { data: vendas, isLoading } = trpc.vendas.list.useQuery({
+    ...(fazendaNum > 0 ? { fazendaId: fazendaNum } : {}),
+    ...(statusQuery ? { status: statusQuery } : {}),
+  });
   const retornoVisaoGeral = useMemo(() => {
     const params = new URLSearchParams(searchString.startsWith("?") ? searchString.slice(1) : searchString);
     return parseRetornoCompraVendaVisaoGeral(params.get("retorno"));
   }, [searchString]);
 
-  useEffect(() => {
-    if (fazendaInitDone || !fazendas.length) return;
-    const ids = fazendas.map(f => f.id);
-    const stored = readPersistedRebanhoFazendaId(ids);
-    const resolved = stored || (fazendas.length === 1 ? String(fazendas[0]!.id) : "");
-    if (resolved) {
-      setFazendaId(resolved);
-      persistRebanhoFazendaId(resolved);
-    }
-    setFazendaInitDone(true);
-  }, [fazendas, fazendaInitDone]);
-
-  const limparFiltrosSecundarios = () => {
-    setFiltros(FILTROS_VENDA_VAZIOS);
-    setAplicados(FILTROS_VENDA_VAZIOS);
-    setBusca("");
-    setMaisFiltros(false);
+  const mudarFazenda = (value: string) => {
+    setFazendaId(value);
     setPage(1);
   };
 
-  const mudarFazenda = (value: string) => {
-    setFazendaId(value);
-    if (value) persistRebanhoFazendaId(value);
-    else persistRebanhoFazendaId("");
-    limparFiltrosSecundarios();
+  const mudarPeriodoVenda = (proximo: FiltroVencimentoReceber) => {
+    setFiltroPeriodo(proximo);
+    const intervalo = intervaloFiltroVencimento(proximo, formatDateInputLocal());
+    const next = {
+      ...aplicados,
+      periodoDe: intervalo?.de ?? "",
+      periodoAte: intervalo?.ate ?? "",
+    };
+    setAplicados(next);
+    setPage(1);
   };
 
-  const aplicarFiltros = () => {
-    if (fazendaNum <= 0) return;
-    if (filtros.periodoDe && filtros.periodoAte && filtros.periodoDe > filtros.periodoAte) {
-      toast.error("Data inicial não pode ser maior que a data final.");
-      return;
-    }
-    setAplicados({ ...filtros });
+  const mudarStatusVenda = (status: string) => {
+    const next = { ...aplicados, status: status === FILTRO_TODOS ? "" : status };
+    setAplicados(next);
     setPage(1);
   };
 
@@ -2793,27 +2590,14 @@ export function SalesPage() {
     });
     return list;
   }, [filtradas, sortAsc]);
-  const opcoesComprador = useMemo(
-    () => opcoesCompradorVenda(vendas ?? []).filter(o => o.value !== FILTRO_TODOS),
-    [vendas],
-  );
-  const opcoesStatus = useMemo(
-    () => opcoesStatusVenda().filter(o => o.value !== FILTRO_TODOS),
-    [],
-  );
-  const fazendaSelecionada = fazendaNum > 0;
-  const fazendaSelecionadaNome = fazendas.find(f => String(f.id) === fazendaId)?.nome;
-  const tituloQuadro = fazendaSelecionadaNome ? `Vendas — ${fazendaSelecionadaNome}` : "Vendas";
-  const disabledHint = "Selecione uma fazenda para usar este filtro";
+  const opcoesStatus = useMemo(() => opcoesStatusVenda(), []);
   const totalPages = Math.max(1, Math.ceil(ordenadas.length / pageSize));
   const pageItems = ordenadas.slice((page - 1) * pageSize, page * pageSize);
   const totaisRodape = useMemo(() => {
     const statusFiltro = aplicados.status || FILTRO_TODOS;
     const linhas = vendasParaTotaisRodape(filtradas, statusFiltro);
     return {
-      modo: modoTotaisRodapeVendas(statusFiltro),
       resumo: resumirVendasListagem(linhas),
-      excluidas: filtradas.filter(venda => venda.status === "cancelado").length,
     };
   }, [filtradas, aplicados.status]);
 
@@ -2821,38 +2605,16 @@ export function SalesPage() {
     if (page > totalPages) setPage(totalPages);
   }, [page, totalPages]);
 
-  const emptySemFazenda = fazendaInitDone && !fazendaSelecionada;
   const temFiltroSecundario = Boolean(
     busca.trim()
-    || aplicados.comprador
     || aplicados.periodoDe
     || aplicados.periodoAte
-    || statusQuery,
+    || statusQuery
+    || fazendaNum > 0,
   );
-  const emptyTotal = !isLoading && fazendaSelecionada && (vendas?.length ?? 0) === 0 && !temFiltroSecundario;
+  const emptyTotal = !isLoading && (vendas?.length ?? 0) === 0 && !temFiltroSecundario;
   const emptyFiltro =
-    !isLoading && fazendaSelecionada && filtradas.length === 0 && (temFiltroSecundario || (vendas?.length ?? 0) > 0);
-  const exportDisabled = !fazendaSelecionada || filtradas.length === 0;
-  const exportFilenameBase =
-    `vendas-${String(fazendaSelecionadaNome || "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")}` || "vendas";
-  const exportTitleLine = `${(fazendaSelecionadaNome || "").trim() || "Fazenda"} — Vendas`;
-  const exportLinhas = fazendaSelecionada
-    ? linhasExportVendasListagem(ordenadas, aplicados.status || FILTRO_TODOS)
-    : [];
-  const exportAlinhamento = [
-    "center",
-    "center",
-    "center",
-    "center",
-    "center",
-    "center",
-    "center",
-  ] as const;
+    !isLoading && filtradas.length === 0 && (temFiltroSecundario || (vendas?.length ?? 0) > 0);
 
   return (
     <AppLayout>
@@ -2869,266 +2631,67 @@ export function SalesPage() {
           <span className="text-[13px]">Voltar</span>
           </button>
       ) : null}
-      <div className="bg-white border border-gray-200 rounded shadow-sm overflow-hidden min-w-0">
-        <div className="px-5 py-4 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100">
-          <h1
-            className="text-[20px] font-semibold text-gray-900 shrink-0"
-            style={{ fontFamily: "Fraunces, serif" }}
-          >
-            {tituloQuadro}
-          </h1>
-          <div className="flex flex-wrap items-center gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h1 style={estiloTituloListaCv}>Vendas</h1>
+        <div className="flex items-center gap-3 flex-wrap">
+          <label className="relative block">
+            <span className="material-icons pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-gray-400">search</span>
+            <input
+              type="text"
+              value={busca}
+              onChange={e => {
+                setBusca(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Pesquisar"
+              aria-label="Pesquisar"
+              className={campoBuscaListaCv}
+              style={estiloInfoCv}
+            />
+          </label>
           <button
             type="button"
-              onClick={() => setLocation(COMPRA_VENDA_VENDA_NOVA_PATH)}
-              disabled={!fazendaSelecionada}
-              title={fazendaSelecionada ? "Nova Venda" : "Selecione uma fazenda para registrar vendas."}
-              className="inline-flex items-center gap-1.5 px-4 rounded-lg text-white text-[12px] font-semibold hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition shrink-0 min-h-[44px]"
-              style={{ backgroundColor: FD_PRIMARY }}
-            >
-              <span className="material-icons text-[16px]">add</span>
-              Nova Venda
+            onClick={() => setLocation(COMPRA_VENDA_VENDA_NOVA_PATH)}
+            className="flex items-center justify-center gap-1 px-3 py-1.5 min-h-[44px] rounded text-white"
+            style={estiloBotaoNovaCv}
+          >
+            <span className="material-icons text-[14px]">add</span>
+            Nova Venda
           </button>
-          <ListExportButtons
-              title={tituloQuadro}
-              filename={exportFilenameBase}
-              headers={[...VENDAS_LISTAGEM_EXPORT_HEADERS]}
-              rows={exportLinhas}
-              pdfHeaders={[...VENDAS_LISTAGEM_EXPORT_HEADERS]}
-              pdfRows={exportLinhas}
-              pdfColumnAligns={[...exportAlinhamento]}
-              fazendaNome={fazendaSelecionadaNome}
-              variant="secondary"
-              disabled={exportDisabled}
-              disabledTitle={
-                !fazendaSelecionada
-                  ? "Selecione uma fazenda para exportar."
-                  : "Nenhuma venda disponível para exportação."
-              }
-              spreadsheetSheetName="Vendas"
-              spreadsheetReportTitle={() => exportTitleLine}
-              spreadsheetBlankAfterMeta={false}
-              spreadsheetAutoFilter={false}
-              spreadsheetPlainHeader
-              spreadsheetTextCols={[0, 1, 2, 3, 4, 5, 6]}
-              spreadsheetColumnAligns={[...exportAlinhamento]}
-              spreadsheetFooterRowCount={exportLinhas.length > 0 ? 1 : 0}
-              pdfShowRegistrosSubtitle={false}
-              pdfIncludeSpreadsheetTitle={false}
-              spreadsheetAllowEmpty
-          />
         </div>
       </div>
 
-        {fazendaInitDone && (
-          <div className="px-5 py-3 border-b border-gray-100 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="min-w-0">
-                <label className={vendaFiltroLabelCls}>Fazenda</label>
-                <VendaFilterSelect
-                  value={fazendaId}
-                  onChange={mudarFazenda}
-                  placeholder="Selecione uma fazenda"
-                  options={fazendas.map(f => ({ value: String(f.id), label: f.nome }))}
-                />
-              </div>
-              <div className="min-w-0">
-                <label className={vendaFiltroLabelCls}>Comprador</label>
-                <VendaFilterSelect
-                  value={filtros.comprador}
-                  onChange={v => setFiltros(f => ({ ...f, comprador: v }))}
-                  placeholder={fazendaSelecionada ? "Todos" : "Selecione primeiro uma Fazenda"}
-                  disabled={!fazendaSelecionada}
-                  options={opcoesComprador}
-                />
-              </div>
-            </div>
+      <FaixaFiltrosListaCv
+        filtroPeriodo={filtroPeriodo}
+        onPeriodo={mudarPeriodoVenda}
+        fazendaId={fazendaId}
+        fazendas={fazendas}
+        onFazenda={mudarFazenda}
+        status={aplicados.status || FILTRO_TODOS}
+        opcoesStatus={opcoesStatus}
+        onStatus={mudarStatusVenda}
+        totalTexto={
+          totaisRodape.resumo.valor.kind === "known"
+            ? totaisRodape.resumo.valor.value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
+            : "R$ 0,00"
+        }
+      />
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div
-                className={cn("min-w-0", !fazendaSelecionada && "opacity-60 pointer-events-none")}
-                title={!fazendaSelecionada ? disabledHint : undefined}
-              >
-                <FormLabel>Data inicial</FormLabel>
-                <FormDatePicker
-                  value={filtros.periodoDe}
-                  onChange={v => setFiltros(f => ({ ...f, periodoDe: v }))}
-                />
-              </div>
-              <div
-                className={cn("min-w-0", !fazendaSelecionada && "opacity-60 pointer-events-none")}
-                title={!fazendaSelecionada ? disabledHint : undefined}
-              >
-                <FormLabel>Data final</FormLabel>
-                <FormDatePicker
-                  value={filtros.periodoAte}
-                  onChange={v => setFiltros(f => ({ ...f, periodoAte: v }))}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className={vendaFiltroLabelCls}>Buscar</label>
-              <div className="relative">
-                <span className="material-icons absolute left-2 top-1/2 -translate-y-1/2 text-[16px] text-gray-400 pointer-events-none">
-                  search
-                </span>
-        <input
-                  type="text"
-          value={busca}
-                  onChange={e => {
-                    setBusca(e.target.value);
-                    setPage(1);
-                  }}
-                  placeholder="Buscar por comprador ou data"
-                  className={`${vendaFiltroInputCls} pl-8 pr-3`}
-                  disabled={!fazendaSelecionada}
-                  title={!fazendaSelecionada ? disabledHint : undefined}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setMaisFiltros(o => !o)}
-                disabled={!fazendaSelecionada}
-                title={!fazendaSelecionada ? disabledHint : undefined}
-                className="inline-flex items-center gap-1 text-[12px] font-medium text-gray-600 hover:text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-gray-600 min-h-[34px] px-2"
-              >
-                <span className="material-icons text-[16px]">
-                  {maisFiltros ? "expand_less" : "expand_more"}
-                </span>
-                Mais filtros
-              </button>
-              <button
-                type="button"
-                onClick={limparFiltrosSecundarios}
-                disabled={!fazendaSelecionada}
-                title={!fazendaSelecionada ? disabledHint : undefined}
-                className="px-4 py-1.5 rounded text-[12px] font-semibold border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white min-h-[34px]"
-              >
-                Limpar
-              </button>
-              <button
-                type="button"
-                onClick={aplicarFiltros}
-                disabled={!fazendaSelecionada}
-                title={!fazendaSelecionada ? disabledHint : undefined}
-                className="px-5 py-1.5 rounded text-[12px] font-semibold text-white hover:brightness-95 transition disabled:opacity-50 disabled:cursor-not-allowed min-h-[34px]"
-                style={{ backgroundColor: FD_PRIMARY }}
-              >
-                Filtrar
-              </button>
-            </div>
-
-            {maisFiltros && fazendaSelecionada ? (
-              <div className="pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                <div className="min-w-0">
-                  <label className={vendaFiltroLabelCls}>Status</label>
-                  <VendaFilterSelect
-                    value={filtros.status === "pendente" ? "" : filtros.status}
-                    onChange={v => {
-                      setFiltros(f => ({ ...f, status: v }));
-                      setAplicados(f => ({ ...f, status: v }));
-                      setPage(1);
-                    }}
-                    placeholder="Todos"
-                    options={opcoesStatus}
-                  />
-                </div>
-              </div>
-      ) : null}
-        </div>
-        )}
-
-        {emptySemFazenda ? (
-          <div className="py-14 px-6 text-center">
-            <CompraVendaCartEmptyIcon />
-            <h2 className="text-[16px] font-semibold text-gray-900">
-              Selecione uma fazenda para visualizar as vendas.
-            </h2>
-            <p className="text-[13px] text-gray-600 mt-2 max-w-md mx-auto">
-              Selecione uma fazenda no filtro acima para consultar, registrar e exportar vendas.
-            </p>
-          </div>
-        ) : emptyTotal ? (
-          <div className="py-14 px-6 text-center">
-            <CompraVendaCartEmptyIcon />
-            <h2 className="text-[16px] font-semibold text-gray-900">Nenhuma venda registrada</h2>
-            <p className="text-[13px] text-gray-600 mt-2 max-w-md mx-auto">
-              Registre a primeira venda comercial de animais informando comprador, itens e forma de precificação.
-            </p>
-          </div>
+      <div className="bg-white rounded shadow-sm border border-gray-100">
+        {emptyTotal ? (
+          <p className="px-3 py-6 text-center text-gray-400" style={estiloInfoCv}>
+            Nenhuma venda registrada.
+          </p>
         ) : emptyFiltro ? (
-          <div className="py-14 px-6 text-center">
-            <span className="material-icons text-[40px] text-gray-300 block mb-3">search_off</span>
-            <h2 className="text-[16px] font-semibold text-gray-900">
-              Nenhuma venda encontrada com os filtros aplicados.
-            </h2>
-            <p className="text-[13px] text-gray-600 mt-2 max-w-md mx-auto">
-              Revise os filtros ou limpe a busca para visualizar outros registros.
-            </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
-              <button
-                type="button"
-                onClick={limparFiltrosSecundarios}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[12px] font-semibold border border-gray-300 text-gray-700 bg-white hover:bg-gray-50"
-              >
-                Limpar filtros
-              </button>
-            </div>
-        </div>
+          <p className="px-3 py-6 text-center text-gray-400" style={estiloInfoCv}>
+            Nenhuma venda encontrada.
+          </p>
       ) : (
           <TableHorizontalScroll
             fitWidth
             footer={
               !isLoading && filtradas.length > 0 ? (
                 <div className="border-t border-gray-100">
-                  <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600 bg-gray-50/60">
-                    <span>
-                      {totaisRodape.modo === "canceladas"
-                        ? "Canceladas — "
-                        : totaisRodape.modo === "pendentes"
-                          ? "Pendentes — "
-                          : null}
-                      Vendas:{" "}
-                      <span className="font-semibold text-gray-800 tabular-nums">
-                        {totaisRodape.resumo.vendas.kind === "known"
-                          ? totaisRodape.resumo.vendas.value.toLocaleString("pt-BR")
-                          : "—"}
-                      </span>
-                      <span className="text-gray-400 mx-1.5">·</span>
-                      Animais:{" "}
-                      <span className="font-semibold text-gray-800 tabular-nums">
-                        {totaisRodape.resumo.animais.kind === "known"
-                          ? totaisRodape.resumo.animais.value.toLocaleString("pt-BR")
-                          : "—"}
-                      </span>
-                      <span className="text-gray-400 mx-1.5">·</span>
-                      Peso:{" "}
-                      <span className="font-semibold text-gray-800 tabular-nums">
-                        {totaisRodape.resumo.peso.kind === "known"
-                          ? `${totaisRodape.resumo.peso.value.toLocaleString("pt-BR")} kg`
-                          : "—"}
-                      </span>
-                      <span className="text-gray-400 mx-1.5">·</span>
-                      {totaisRodape.modo === "efetivo" ? "Valor total" : "Valor"}:{" "}
-                      <span className="font-semibold text-gray-800 tabular-nums">
-                        {totaisRodape.resumo.valor.kind === "known"
-                          ? totaisRodape.resumo.valor.value.toLocaleString("pt-BR", {
-                              style: "currency",
-                              currency: "BRL",
-                            })
-                          : "—"}
-                      </span>
-                    </span>
-                    {totaisRodape.modo === "efetivo" && totaisRodape.excluidas > 0 ? (
-                      <span className="text-[10px] text-gray-500">
-                        Canceladas não incluídas nos totais
-                      </span>
-                    ) : null}
-                  </div>
                   <TablePaginationFooter
                     pageSize={pageSize}
                     page={page}
@@ -3144,48 +2707,55 @@ export function SalesPage() {
               ) : null
             }
           >
-            <table className="w-full min-w-[860px] table-fixed text-[12px] border-collapse">
+            <table className={`w-full table-fixed border-collapse ${mostrarColunaFazenda ? "min-w-[1160px]" : "min-w-[960px]"}`} style={estiloInfoCv}>
               <colgroup>
-                <col style={{ width: "110px" }} />
-                <col />
+                <col style={{ width: "112px" }} />
+                {mostrarColunaFazenda ? <col style={{ width: "200px" }} /> : null}
+                <col style={{ width: "200px" }} />
                 <col style={{ width: "88px" }} />
-                <col style={{ width: "110px" }} />
-                <col style={{ width: "120px" }} />
-                <col style={{ width: "130px" }} />
-                <col style={{ width: "110px" }} />
-                <col style={{ width: "72px" }} />
+                <col style={{ width: "112px" }} />
+                <col style={{ width: "124px" }} />
+                <col style={{ width: "132px" }} />
+                <col style={{ width: "112px" }} />
+                <col style={{ width: "80px" }} />
               </colgroup>
-              <thead className="bg-gray-100 border-b border-gray-200">
+              <thead className="bg-gray-50 border-b border-gray-200">
                 <tr>
-                  <th className="px-4 py-3 text-center">
+                  <th className="px-3 py-2 text-left align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     <button
                       type="button"
                       onClick={() => setSortAsc(a => !a)}
-                      className="inline-flex items-center justify-center gap-0.5 text-[10px] font-semibold text-gray-500 uppercase tracking-wide mx-auto"
+                      className="inline-flex items-center justify-start gap-0.5 uppercase text-gray-500"
+                      style={estiloCabecalhoCv}
                     >
                       Data
                       <VendaSortIcon active asc={sortAsc} />
                     </button>
                   </th>
-                  <th className="px-4 py-3 text-left text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
+                  {mostrarColunaFazenda ? (
+                    <th className="px-3 py-2 text-left align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
+                      Fazenda
+                    </th>
+                  ) : null}
+                  <th className="px-3 py-2 text-left align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     Comprador
                   </th>
-                  <th className="px-4 py-3 text-center text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
+                  <th className="px-3 py-2 text-center align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     Animais
                   </th>
-                  <th className="px-4 py-3 text-center text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
+                  <th className="px-3 py-2 text-center align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     Peso
                   </th>
-                  <th className="px-4 py-3 text-center text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
+                  <th className="px-3 py-2 text-center align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     R$/kg médio
                   </th>
-                  <th className="px-4 py-3 text-center text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
+                  <th className="px-3 py-2 text-center align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     Valor Total
                   </th>
-                  <th className="px-4 py-3 text-center text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
-                    Status
+                  <th className="px-3 py-2 text-center align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
+                    Situação
                   </th>
-                  <th className="px-3 py-3 text-center text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
+                  <th className="px-3 py-2 text-center align-middle text-gray-500 uppercase whitespace-nowrap" style={estiloCabecalhoCv}>
                     Ações
                   </th>
               </tr>
@@ -3193,7 +2763,7 @@ export function SalesPage() {
             <tbody>
                 {isLoading ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-16 text-center text-gray-400">
+                    <td colSpan={mostrarColunaFazenda ? 9 : 8} className="px-4 py-16 text-center text-gray-400">
                       Carregando...
                     </td>
                   </tr>
@@ -3203,13 +2773,23 @@ export function SalesPage() {
                     return (
                 <tr
                   key={v.id}
-                        className="border-t border-gray-100 hover:bg-gray-50/60 cursor-pointer transition-colors"
-                  onClick={() => setLocation(compraVendaVendaDetalhePath(v.id))}
+                        className="border-t border-gray-100 hover:bg-gray-50/60 transition-colors"
                 >
-                        <td className="px-4 py-2.5 text-center text-gray-700 whitespace-nowrap">
+                        <td className="px-4 py-2.5 text-left text-gray-700 whitespace-nowrap">
                           {formatDateBR(v.data)}
                         </td>
-                        <td className="px-4 py-2.5 text-gray-800 font-medium">{v.comprador || "—"}</td>
+                        {mostrarColunaFazenda ? (
+                          <td className="px-4 py-2.5 text-gray-700 whitespace-nowrap">{v.fazendaNome || "—"}</td>
+                        ) : null}
+                        <td className="px-4 py-2.5 text-left whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setLocation(compraVendaVendaDetalhePath(v.id))}
+                            className="block max-w-full truncate text-left text-[#0E7490] hover:underline"
+                          >
+                            {v.comprador || "—"}
+                          </button>
+                        </td>
                         <td className="px-4 py-2.5 text-center text-gray-700 tabular-nums">{v.quantidade}</td>
                         <td className="px-4 py-2.5 text-center text-gray-700 tabular-nums whitespace-nowrap">
                     {v.pesoTotal != null ? `${Number(v.pesoTotal).toLocaleString("pt-BR")} kg` : "—"}
@@ -3228,16 +2808,9 @@ export function SalesPage() {
                         <td className="px-4 py-2.5 text-center">
                           <StatusVendaBadge status={v.status} />
                         </td>
-                        <td className="px-3 py-2.5 text-center" onClick={e => e.stopPropagation()}>
+                        <td className="px-3 py-2.5 text-center">
                           <div className="flex items-center justify-center">
-                            <TableIconButton
-                              label="Ver detalhes"
-                              onClick={() => setLocation(compraVendaVendaDetalhePath(v.id))}
-                              tone="view"
-                              compact
-                            >
-                              <ViewActionIcon size={16} />
-                            </TableIconButton>
+                            <MenuAcoesListaCv nome={v.comprador || "venda"} itens={[]} />
                           </div>
                   </td>
                 </tr>

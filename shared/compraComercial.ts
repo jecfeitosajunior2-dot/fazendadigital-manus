@@ -21,6 +21,7 @@ export const MSG_COMPRA_SEM_DATA = "Informe a data da compra.";
 export const MSG_COMPRA_DATA_INVALIDA = "Data da compra inválida.";
 export const MSG_COMPRA_FORMA_INVALIDA = "Selecione a forma de precificação.";
 export const MSG_COMPRA_PRECO_INVALIDO = "Informe um preço maior que zero.";
+export const MSG_COMPRA_PRECO_GRUPO = "Informe o preço de cada grupo.";
 export const MSG_COMPRA_SEM_GRUPOS = "Inclua pelo menos um grupo de animais.";
 export const MSG_COMPRA_QUANTIDADE_INVALIDA = "Informe uma quantidade maior que zero.";
 export const MSG_COMPRA_PESO_OBRIGATORIO = "Informe o peso total do grupo para compra em R$/kg vivo.";
@@ -40,6 +41,7 @@ export type GrupoCompraInput = {
   sexo: string;
   quantidade: unknown;
   pesoTotal?: unknown;
+  precoUnitario?: unknown;
 };
 
 export type GrupoCompraValido = {
@@ -47,6 +49,7 @@ export type GrupoCompraValido = {
   sexo: SexoAnimalCompra;
   quantidade: number;
   pesoTotal: number | null;
+  precoUnitario: number;
 };
 
 function sexoPersistivel(value: unknown): SexoAnimalCompra | null {
@@ -135,7 +138,7 @@ export function avaliarGrupoCompra(
   return { ok: true, grupo: { categoria, sexo, quantidade, pesoTotal } };
 }
 
-export function somarGruposCompra(grupos: ReadonlyArray<GrupoCompraValido>): {
+export function somarGruposCompra(grupos: ReadonlyArray<Pick<GrupoCompraValido, "quantidade" | "pesoTotal">>): {
   quantidadeTotal: number;
   pesoTotal: number | null;
 } {
@@ -145,6 +148,24 @@ export function somarGruposCompra(grupos: ReadonlyArray<GrupoCompraValido>): {
     ? Math.round(pesos.reduce((a, b) => a + b, 0) * 100) / 100
     : null;
   return { quantidadeTotal, pesoTotal };
+}
+
+export function calcularValorGrupoCompra(input: {
+  forma: FormaPrecificacaoCompra;
+  precoUnitario: number;
+  quantidade: number;
+  pesoTotal: number | null;
+}): { ok: true; valor: number } | { ok: false; message: string } {
+  return calcularValorAnimaisCompra({
+    forma: input.forma,
+    precoUnitario: input.precoUnitario,
+    quantidadeTotal: input.quantidade,
+    pesoTotal: input.pesoTotal,
+  });
+}
+
+function precoInformado(raw: unknown): boolean {
+  return raw != null && String(raw).trim() !== "";
 }
 
 export function calcularValorAnimaisCompra(input: {
@@ -228,31 +249,58 @@ export function avaliarConfirmacaoCompraNaoIdentificados(input: {
   const gruposIn = input.grupos ?? [];
   if (!gruposIn.length) return { ok: false, message: MSG_COMPRA_SEM_GRUPOS };
 
-  const grupos: GrupoCompraValido[] = [];
+  const gruposBase: Array<Omit<GrupoCompraValido, "precoUnitario">> = [];
   for (const grupo of gruposIn) {
     const avaliado = avaliarGrupoCompra(grupo, input.formaPrecificacao);
     if (!avaliado.ok) return avaliado;
-    grupos.push(avaliado.grupo);
+    gruposBase.push(avaliado.grupo);
+  }
+
+  const pediuPrecoPorGrupo = gruposIn.some(grupo =>
+    Object.prototype.hasOwnProperty.call(grupo, "precoUnitario"),
+  );
+  const precosDeGrupo = gruposIn.map(grupo => precoInformado(grupo.precoUnitario));
+  const todosPrecosDeGrupo = pediuPrecoPorGrupo && precosDeGrupo.every(Boolean);
+  if (pediuPrecoPorGrupo && !todosPrecosDeGrupo) {
+    return { ok: false, message: MSG_COMPRA_PRECO_GRUPO };
+  }
+
+  const precoCompra = parsePrecoCompra(input.precoUnitario);
+  if (!todosPrecosDeGrupo && precoCompra == null) {
+    return { ok: false, message: MSG_COMPRA_PRECO_INVALIDO };
+  }
+
+  const grupos: GrupoCompraValido[] = [];
+  let valorAnimais = 0;
+  for (let i = 0; i < gruposBase.length; i++) {
+    const precoGrupo = todosPrecosDeGrupo
+      ? parsePrecoCompra(gruposIn[i]!.precoUnitario)
+      : precoCompra;
+    if (precoGrupo == null) return { ok: false, message: MSG_COMPRA_PRECO_INVALIDO };
+    const valorGrupo = calcularValorGrupoCompra({
+      forma: input.formaPrecificacao,
+      precoUnitario: precoGrupo,
+      quantidade: gruposBase[i]!.quantidade,
+      pesoTotal: gruposBase[i]!.pesoTotal,
+    });
+    if (!valorGrupo.ok) return valorGrupo;
+    valorAnimais = arredondarMoeda(valorAnimais + valorGrupo.valor);
+    grupos.push({ ...gruposBase[i]!, precoUnitario: precoGrupo });
   }
 
   const { quantidadeTotal, pesoTotal } = somarGruposCompra(grupos);
-  const precoUnitario = parsePrecoCompra(input.precoUnitario);
+  const precoUnitario =
+    input.formaPrecificacao === "kg"
+      ? calcularCustoMedioKg(valorAnimais, pesoTotal)
+      : calcularCustoMedioCabeca(valorAnimais, quantidadeTotal);
   if (precoUnitario == null) return { ok: false, message: MSG_COMPRA_PRECO_INVALIDO };
-
-  const valorAnimais = calcularValorAnimaisCompra({
-    forma: input.formaPrecificacao,
-    precoUnitario,
-    quantidadeTotal,
-    pesoTotal,
-  });
-  if (!valorAnimais.ok) return valorAnimais;
 
   const frete = parseCustoOpcional(input.frete);
   const outros = parseCustoOpcional(input.outrosCustos);
   if (!frete.ok || !outros.ok) return { ok: false, message: MSG_COMPRA_VALOR_NEGATIVO };
 
   const custoTotal = calcularCustoTotalCompra({
-    valorAnimais: valorAnimais.valor,
+    valorAnimais,
     frete: frete.valor,
     outrosCustos: outros.valor,
   });
@@ -265,7 +313,7 @@ export function avaliarConfirmacaoCompraNaoIdentificados(input: {
       quantidadeTotal,
       pesoTotal,
       precoUnitario,
-      valorAnimais: valorAnimais.valor,
+      valorAnimais,
       frete: frete.valor,
       outrosCustos: outros.valor,
       custoTotal,

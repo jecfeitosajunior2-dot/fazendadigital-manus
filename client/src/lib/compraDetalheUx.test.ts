@@ -17,8 +17,10 @@ describe("Compra detalhe — etapa de acompanhamento", () => {
     expect(page).not.toContain("TruTest");
     expect(page).not.toContain("useScaleReader");
     expect(page).not.toContain("curral");
-    expect(page).toContain("Receber / Identificar animais");
-    expect(page).toContain("compraVendaCompraRecebimentoPath");
+    expect(page).not.toContain("Receber / Identificar animais");
+    expect(page).toContain("Contas a pagar");
+    expect(page).toContain("contasAPagarDetalhePath");
+    expect(page).not.toContain("compraVendaCompraRecebimentoPath");
     expect(app).toContain('path="/compra-venda/compras/:id/recebimento"');
     expect(app).toContain("CompraRecebimentoPage");
   });
@@ -31,41 +33,51 @@ describe("Compra detalhe — etapa de acompanhamento", () => {
     expect(page).not.toContain("Animal pendente");
   });
 
-  it("listagem tem Visualizar e Cancelar, sem lixeira operacional", () => {
+  it("listagem abre a ficha pelo fornecedor e mantém Cancelar, sem lixeira operacional", () => {
     const start = listagem.indexOf("export function PurchasesPage");
     const end = listagem.indexOf("const VENDA_FILTRO_SELECT_EMPTY");
     const chunk = listagem.slice(start, end);
     expect(chunk).toContain("compraVendaCompraDetalhePath");
-    expect(chunk).toContain('label="Ver detalhes"');
-    expect(chunk).toContain('label="Cancelar compra"');
-    expect(chunk).toContain("Status");
+    expect(chunk).toContain("text-[#0E7490]");
+    expect(chunk).toContain("Cancelar compra");
+    expect(chunk).toContain("compraVendaCompraEditarPath");
+    expect(chunk).toContain("Identificar animais");
+    expect(chunk).toContain("Documentos");
+    expect(chunk).toContain("compraVendaCompraRecebimentoPath");
+    expect(chunk).toContain("compraVendaCompraDocumentosPath");
+    expect(chunk).toContain("compraTemIdentificacaoPendente");
+    expect(chunk).not.toContain('label="Ver detalhes"');
+    expect(chunk).toContain("Situação");
+    expect(chunk).not.toContain(">Status<");
     expect(chunk).not.toContain('label="Excluir"');
     expect(chunk).not.toContain("DeleteActionIcon");
     expect(chunk).not.toContain("compras.delete");
   });
 
   it("detalhe mostra cancelamento e some o botão depois de cancelada", () => {
-    expect(page).toContain("Cancelar Compra");
-    expect(page).toContain("podeCancelar");
-    expect(page).toContain("exibirBotaoCancelarCompraFicha");
-    expect(page).toContain("motivoBloqueioCancelarCompra");
+    expect(page).not.toContain("Cancelar Compra");
+    expect(page).not.toContain("Editar");
     expect(page).toContain("Cancelamento");
-    expect(page).toContain("data?.podeCancelar");
-    expect(page).toContain("Receber / Identificar animais");
+    expect(page).not.toContain("Receber / Identificar animais");
   });
 
-  it("cabeçalho segue o esqueleto da venda, com exportação da ficha", () => {
+  it("ficha só visualiza o lançamento, no desenho da Nova Compra", () => {
     expect(page).toContain("Compra {data.id}");
-    expect(page).toContain("Forma de precificação:");
-    expect(page).toContain("Peso adquirido");
+    expect(page).toContain("Dados da Compra");
+    expect(page).toContain("Forma de precificação");
+    expect(page).toContain("Composição dos Animais");
+    expect(page).toContain("Valores da Aquisição");
+    expect(page).toContain("Condições de pagamento");
     expect(page).not.toContain("Peso total");
-    expect(page).toContain("R$/kg médio");
-    expect(page).toContain("Valor total");
+    expect(page).toContain("Preço médio");
+    expect(page).toContain("data.grupos");
+    expect(page).toContain("Custo médio/kg");
+    expect(page).toContain("Custo total");
     expect(page).toContain("data.valores.custoMedioKg");
     expect(page).toContain("data.valores.custoTotal");
-    expect(page).toContain("ListExportButtons");
-    expect(page).toContain("COMPRA_DETALHE_EXPORT_TITULO");
-    expect(page).toContain("buildCompraDetalheExportRows");
+    expect(page).not.toContain("ListExportButtons");
+    expect(page).not.toContain("Cancelar Compra");
+    expect(page).toContain("somenteLeitura");
     expect(page).not.toContain("Status comercial");
     const situacao = page.slice(page.indexOf("Situação dos animais"), page.indexOf("Animais da Compra"));
     expect(situacao).toContain("Comprados");
@@ -91,13 +103,14 @@ describe("Compra detalhe — etapa de acompanhamento", () => {
   it("mostra Documentos com GTA e Nota Fiscal, sem Outros", () => {
     expect(page).toContain("CompraDocumentosSection");
     expect(page).toContain("data.documentos");
+    expect(page).toContain("somenteLeitura");
     const docs = readFileSync(resolve(here, "../components/venda/VendaDocumentosSection.tsx"), "utf8");
     expect(docs).toContain('label: "GTA"');
     expect(docs).toContain('label: "Nota Fiscal"');
     expect(docs).toContain("Anexar PDF");
     expect(docs).toContain("Visualizar");
+    expect(docs).toContain("somenteLeitura");
     expect(docs).toContain("onSelect={() => onBaixar(documento)}");
-    expect(docs).not.toMatch(/<button[\s\S]*?>\s*Baixar\s*<\/button>/);
     expect(docs).toContain("/api/compras/documentos");
     expect(docs).toContain("compras.documentosAnexar");
     expect(docs).toContain("compras.documentosExcluir");
@@ -105,6 +118,7 @@ describe("Compra detalhe — etapa de acompanhamento", () => {
     expect(docs).not.toContain("Outros documentos");
     expect(docs).not.toContain("outros");
     expect(page).not.toContain("Outros documentos");
+    expect(page).not.toContain("Anexar PDF");
   });
 
   it("lista de animais não ganha registros por causa da compra", () => {

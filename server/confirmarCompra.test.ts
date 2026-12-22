@@ -16,13 +16,20 @@ vi.mock("./manejoContexto", () => ({
   assertFazendaDoUsuario: (...args: unknown[]) => mocks.assertFazenda(...args),
 }));
 
-import { confirmarCompraNaoIdentificados } from "./confirmarCompra";
+vi.mock("./compraFinanceiro", () => ({
+  criarTituloCompraAnimaisNoTx: vi.fn(async () => ({ tituloId: 501 })),
+  sincronizarTituloCompraAnimaisNoTx: vi.fn(async () => ({ tituloId: 501 })),
+}));
+
+import { atualizarCompraNaoIdentificados, confirmarCompraNaoIdentificados } from "./confirmarCompra";
+import { MSG_COMPRA_EDITAR_COM_ANIMAIS } from "../shared/compraCancelamento";
 import { avaliarConfirmacaoCompraNaoIdentificados } from "../shared/compraComercial";
 
 type Op = { kind: string; table?: string; values: unknown };
 
 function makeTransaction(selectRows: unknown[][], ops: Op[]) {
   const tx = {
+    execute: vi.fn(async () => [[{ nome: "teste", n: 0 }]]),
     select: vi.fn(() => ({
       from: vi.fn((table: { [Symbol.toStringTag]?: string }) => ({
         where: vi.fn(() => {
@@ -37,6 +44,18 @@ function makeTransaction(selectRows: unknown[][], ops: Op[]) {
       values: vi.fn(async (values: unknown) => {
         ops.push({ kind: "insert", table: String(table?._?.name ?? "unknown"), values });
         return [{ insertId: 15 }];
+      }),
+    })),
+    update: vi.fn(() => ({
+      set: vi.fn((values: unknown) => ({
+        where: vi.fn(async () => {
+          ops.push({ kind: "update", values });
+        }),
+      })),
+    })),
+    delete: vi.fn((table: { _: { name?: string } }) => ({
+      where: vi.fn(async () => {
+        ops.push({ kind: "delete", table: String(table?._?.name ?? "unknown") });
       }),
     })),
   };
@@ -108,6 +127,7 @@ describe("confirmarCompraNaoIdentificados", () => {
     const result = await confirmarCompraNaoIdentificados(1, inputBase);
     expect(result.success).toBe(true);
     expect(result.compraId).toBe(15);
+    expect(result.tituloId).toBe(501);
     expect(result.quantidade).toBe(40);
     expect(result.custoTotal).toBe(108000);
     const tabelas = ops.map(op => JSON.stringify(op.values)).join(" ");
@@ -166,5 +186,42 @@ describe("confirmarCompraNaoIdentificados", () => {
         modoIdentificacao: "individuais",
       }),
     ).toEqual({ ok: false, message: MSG_COMPRA_MODO_INDIVIDUAL });
+  });
+});
+
+describe("atualizarCompraNaoIdentificados", () => {
+  it("atualiza a compra e troca os grupos quando não há animal vinculado", async () => {
+    const ops: Op[] = [];
+    makeTransaction(
+      [
+        [{ id: 1 }],
+        [{ id: 9, nome: "Agro Central", tipo: "fornecedor", ativo: true }],
+        [{ id: 15, status: "concluido" }],
+        [],
+        [],
+      ],
+      ops,
+    );
+    const result = await atualizarCompraNaoIdentificados(1, 15, inputBase);
+    expect(result.success).toBe(true);
+    expect(result.compraId).toBe(15);
+    expect(ops.map(op => op.kind)).toEqual(["update", "delete", "insert"]);
+  });
+
+  it("recusa edição quando já existe animal vinculado", async () => {
+    const ops: Op[] = [];
+    makeTransaction(
+      [
+        [{ id: 1 }],
+        [{ id: 9, nome: "Agro Central", tipo: "fornecedor", ativo: true }],
+        [{ id: 15, status: "concluido" }],
+        [{ id: 88 }],
+      ],
+      ops,
+    );
+    await expect(atualizarCompraNaoIdentificados(1, 15, inputBase)).rejects.toMatchObject({
+      message: MSG_COMPRA_EDITAR_COM_ANIMAIS,
+    });
+    expect(ops).toHaveLength(0);
   });
 });

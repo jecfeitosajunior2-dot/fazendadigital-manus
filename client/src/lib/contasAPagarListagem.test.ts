@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  FINANCEIRO_ORIGEM_COMPRA_ANIMAIS,
   FINANCEIRO_ORIGEM_COMPRA_INSUMOS,
   FINANCEIRO_ORIGEM_MANUAL,
   FINANCEIRO_ORIGEM_MANUTENCAO,
@@ -372,6 +373,7 @@ describe("contasAPagarListagem — filtros e isolamento", () => {
 
   it("rótulos de origem usam os identificadores oficiais", () => {
     expect(rotuloOrigemTitulo(FINANCEIRO_ORIGEM_COMPRA_INSUMOS)).toBe("Compra");
+    expect(rotuloOrigemTitulo(FINANCEIRO_ORIGEM_COMPRA_ANIMAIS)).toBe("Compra de Animais");
     expect(rotuloOrigemTitulo(FINANCEIRO_ORIGEM_MANUTENCAO)).toBe("Manutenção");
     expect(rotuloOrigemTitulo(FINANCEIRO_ORIGEM_MANUAL)).toBe("Manual");
     expect(rotuloOrigemTitulo(FINANCEIRO_ORIGEM_VENDA_ANIMAIS)).toBe("Venda de Animais");

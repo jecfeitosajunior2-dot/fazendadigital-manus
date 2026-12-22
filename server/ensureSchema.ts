@@ -1022,12 +1022,16 @@ export async function ensureSchema() {
         \`sexo\` enum('macho','femea') NOT NULL,
         \`quantidade\` int NOT NULL,
         \`peso_total\` decimal(10,2),
+        \`preco_unitario\` decimal(12,2),
         \`created_at\` timestamp DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY(\`id\`),
         INDEX \`compra_grupos_compra_idx\` (\`compra_id\`),
         INDEX \`compra_grupos_user_idx\` (\`user_id\`)
       )
     `);
+    if (await tableExists(pool, "compra_grupos")) {
+      await ensureColumn(pool, "compra_grupos", "preco_unitario", "decimal(12,2) NULL");
+    }
     if (
       (await tableExists(pool, "compra_grupos")) &&
       (await tableExists(pool, "compras")) &&

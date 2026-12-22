@@ -784,6 +784,7 @@ export const compraGrupos = mysqlTable(
     sexo: mysqlEnum("sexo", ["macho", "femea"]).notNull(),
     quantidade: int("quantidade").notNull(),
     pesoTotal: decimal("peso_total", { precision: 10, scale: 2 }),
+    precoUnitario: decimal("preco_unitario", { precision: 12, scale: 2 }),
     createdAt: timestamp("created_at").defaultNow(),
   },
   table => ({

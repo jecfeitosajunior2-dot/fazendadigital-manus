@@ -4,6 +4,7 @@ import {
   MSG_COMPRA_FORMA_INVALIDA,
   MSG_COMPRA_MODO_INDIVIDUAL,
   MSG_COMPRA_PESO_OBRIGATORIO,
+  MSG_COMPRA_PRECO_GRUPO,
   MSG_COMPRA_PRECO_INVALIDO,
   MSG_COMPRA_QUANTIDADE_INVALIDA,
   MSG_COMPRA_SEM_FAZENDA,
@@ -234,6 +235,36 @@ describe("compra comercial — não identificados", () => {
     expect(avaliarConfirmacaoCompraNaoIdentificados({
       ...base, formaPrecificacao: "kg", precoUnitario: 0,
     })).toEqual({ ok: false, message: MSG_COMPRA_PRECO_INVALIDO });
+  });
+
+  it("26. preços diferentes por grupo somam o valor dos animais", () => {
+    const r = avaliarConfirmacaoCompraNaoIdentificados({
+      ...base,
+      formaPrecificacao: "kg",
+      precoUnitario: 12.5,
+      grupos: [
+        { categoria: "Bezerro", sexo: "macho", quantidade: 10, pesoTotal: 1500, precoUnitario: 12 },
+        { categoria: "Bezerra", sexo: "femea", quantidade: 5, pesoTotal: 650, precoUnitario: 11 },
+      ],
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.calculado.valorAnimais).toBe(25150);
+      expect(r.calculado.precoUnitario).toBe(11.7);
+      expect(r.calculado.grupos.map(g => g.precoUnitario)).toEqual([12, 11]);
+    }
+  });
+
+  it("27. falta preço em um grupo", () => {
+    expect(avaliarConfirmacaoCompraNaoIdentificados({
+      ...base,
+      formaPrecificacao: "kg",
+      precoUnitario: 12.5,
+      grupos: [
+        { categoria: "Bezerro", sexo: "macho", quantidade: 10, pesoTotal: 1500, precoUnitario: 12 },
+        { categoria: "Bezerra", sexo: "femea", quantidade: 5, pesoTotal: 650, precoUnitario: "" },
+      ],
+    })).toEqual({ ok: false, message: MSG_COMPRA_PRECO_GRUPO });
   });
 
   it("25. fornecedor não exige fazendaId no cadastro de pessoa", () => {

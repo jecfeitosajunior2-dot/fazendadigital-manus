@@ -339,7 +339,7 @@ describe("Identificação Visual OU RFID no Recebimento", () => {
     expect(page).toContain('setBrincoVisual("")');
     expect(page).toContain('setRfid("")');
     expect(page).toContain('setPesoEntrada("")');
-    expect(page).toContain('setRaca("")');
+    expect(page).not.toContain('setRaca("")');
     expect(page).not.toContain("setGrupoId(null)");
     expect(page).not.toContain('setLoteId("")');
     expect(page).not.toContain('setPastoId("")');

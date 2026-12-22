@@ -205,6 +205,8 @@ export default function FinancialPeoplePage() {
   const retornoUrl = params.get("retorno") ? decodeURIComponent(params.get("retorno")!) : null;
   const fornecedorContext = novoTipo === "fornecedor";
   const clienteContext = novoTipo === "cliente";
+  const tipoDaOrigem =
+    novoTipo === "fornecedor" || novoTipo === "cliente" || novoTipo === "funcionario" ? novoTipo : null;
   const idBruto = params.get("id");
   const parceiroId = idBruto && /^\d+$/.test(idBruto) ? Number(idBruto) : null;
   const modoPagina = caminho.replace(/\/$/, "").endsWith("/cadastro") || Boolean(novoTipo) || parceiroId != null;
@@ -354,13 +356,14 @@ export default function FinancialPeoplePage() {
       toast.error("Informe o nome.");
       return;
     }
-    if (!form.tipo) {
+    const tipoSalvo = tipoDaOrigem && !editId ? tipoDaOrigem : form.tipo;
+    if (!tipoSalvo) {
       toast.error("Selecione o tipo.");
       return;
     }
     const documento = form.documento.trim();
-    const documentoObrigatorio = form.tipo === "cliente" || form.tipo === "fornecedor" || form.tipo === "funcionario";
-    if (form.tipo === "cliente") {
+    const documentoObrigatorio = tipoSalvo === "cliente" || tipoSalvo === "fornecedor" || tipoSalvo === "funcionario";
+    if (tipoSalvo === "cliente") {
       if (!documentoPodeSalvarComprador({
         documento: form.documento,
         documentoOriginal,
@@ -383,7 +386,7 @@ export default function FinancialPeoplePage() {
     }
     const payload = {
       nome: form.nome.trim(),
-      tipo: form.tipo,
+      tipo: tipoSalvo,
       documento,
       email,
       telefone: form.telefone.trim(),
@@ -465,7 +468,8 @@ export default function FinancialPeoplePage() {
         <FormSelect
           variant="light"
           required
-          value={formulario.tipo}
+          disabled={Boolean(tipoDaOrigem) && !parceiroId}
+          value={tipoDaOrigem && !parceiroId ? tipoDaOrigem : formulario.tipo}
           onChange={v => setForm(f => ({ ...f, tipo: v as PessoaTipo }))}
           placeholder="Selecione"
         >

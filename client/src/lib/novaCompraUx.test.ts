@@ -9,16 +9,21 @@ const confirmar = readFileSync(resolve(here, "../../../server/confirmarCompra.ts
 const receber = readFileSync(resolve(here, "../../../server/receberAnimalCompra.ts"), "utf8");
 
 describe("Nova Compra — conferência do modal", () => {
-  it("mostra Peso total já somado da composição, com formatação pt-BR", () => {
-    expect(page).toContain("Peso total:");
+  it("mostra o peso somado da composição no resumo, com formatação pt-BR", () => {
+    expect(page).toContain("<span>Peso</span>");
     expect(page).toContain("formatarMetricaPeso");
-    expect(page).toContain("calc.pesoTotal");
-    expect(page).toContain("calc.pesoTotal > 0");
+    expect(page).toContain("avaliacao.calculado.pesoTotal");
   });
 
-  it("não confirma a compra ao montar o modal", () => {
-    expect(page).toContain("if (!ok) return;");
-    expect(page).toContain('confirmText: "Confirmar Compra"');
+  it("grava a compra no botão da tela, sem janela de confirmação", () => {
+    expect(page).toContain("Confirmar Compra");
+    expect(page).toContain("confirmarNaoIdentificados");
+    expect(page).toContain("Editar Compra");
+    expect(page).toContain("Salvar alterações");
+    expect(page).toContain("atualizarNaoIdentificados");
+    expect(page).not.toContain("useConfirm");
+    expect(page).not.toContain("confirmText:");
+    expect(page).not.toContain("if (!ok) return;");
   });
 
   it("não pede lote nem pasto na aquisição", () => {
@@ -42,16 +47,44 @@ describe("Nova Compra — conferência do modal", () => {
     expect(page).toContain("MODO_IDENTIFICACAO_COMPRA_LEGADO");
     expect(page).toContain("Composição dos Animais");
     expect(page).toContain("Valores da Aquisição");
+    expect(page).toContain("Condições de pagamento");
+    expect(page).toContain("Documentos");
+    expect(page).toContain("Anexar PDF");
+    expect(page).toContain("documentosAnexar");
+    expect(page).toContain("absolute h-0 w-0 opacity-0");
+    expect(page).toContain("validarCondicaoPagamentoCompra");
+    expect(page).toContain("Preço por kg");
+    expect(page).toContain("grupo.preco");
+    expect(page).not.toContain("setPreco");
+    expect(page).toContain("adicionarGrupo");
+    expect(page).toContain("+ Adicionar grupo");
+    expect(page).toContain("style={estiloBotao}");
+    expect(page).not.toContain("text-[11px] font-medium text-[#4ECDC4]");
+    expect(page).toContain("sm:col-span-1 flex justify-start");
+    expect(page).not.toContain("sm:col-span-1 flex justify-end");
+    expect(page).toContain("Inter, sans-serif");
+    expect(page).not.toContain("Fraunces");
+    expect(page).not.toContain("Preencha os grupos e o preço para ver o cálculo.");
+    expect(page).not.toContain("formatarMetricaQuantidade");
+    expect(page).not.toContain("formatarMetricaValor");
+    expect(page).toContain('cadastrarRotulo="Cadastrar fornecedor"');
+    expect(page).not.toContain("+ Cadastrar fornecedor");
     expect(page).not.toContain("id=\"recebimento-brinco\"");
     expect(page).not.toContain("useAt05Reader");
     expect(page).not.toContain("useTruTestBleReader");
   });
 
   it("Confirmar Compra não cria animal; Recebimento grava origem comercial", () => {
-    expect(confirmar).not.toContain("insertAnimal");
-    expect(confirmar).not.toContain("from(animais");
-    expect(confirmar).toContain("compraGrupos");
-    expect(confirmar).toContain("MODO_IDENTIFICACAO_COMPRA_LEGADO");
+    const confirmarFn = confirmar.slice(
+      confirmar.indexOf("export async function confirmarCompraNaoIdentificados"),
+      confirmar.indexOf("export async function atualizarCompraNaoIdentificados"),
+    );
+    expect(confirmarFn).not.toContain("insertAnimal");
+    expect(confirmarFn).not.toContain("from(animais");
+    expect(confirmarFn).toContain("compraGrupos");
+    expect(confirmarFn).toContain("criarTituloCompraAnimaisNoTx");
+    expect(confirmarFn).toContain("MODO_IDENTIFICACAO_COMPRA_LEGADO");
+    expect(confirmar).toContain("MSG_COMPRA_EDITAR_COM_ANIMAIS");
     expect(receber).toContain("compraId: parsed.compraId");
     expect(receber).toContain("compraGrupoId: grupo.id");
     expect(receber).toContain("insertAnimal");

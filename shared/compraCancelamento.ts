@@ -1,3 +1,14 @@
+export const MSG_COMPRA_EDITAR_NAO_ENCONTRADA = "Compra não encontrada.";
+export const MSG_COMPRA_EDITAR_CANCELADA = "Compra cancelada não pode ser editada.";
+export const MSG_COMPRA_EDITAR_NAO_CONCLUIDA = "Só é possível editar uma compra concluída.";
+export const MSG_COMPRA_EDITAR_COM_ANIMAIS =
+  "Esta compra já tem animal vinculado e não pode ser editada.";
+export const MSG_COMPRA_EDITAR_COM_HISTORICO =
+  "Esta compra já teve identificação e não pode ser editada.";
+export const MSG_COMPRA_EDITAR_COM_PAGAMENTO =
+  "Esta compra já tem pagamento e não pode ser editada.";
+export const MSG_COMPRA_CANCELAR_COM_PAGAMENTO =
+  "Esta compra não pode ser cancelada porque já tem pagamento efetivo.";
 export const MSG_COMPRA_CANCELAR_NAO_ENCONTRADA = "Compra não encontrada.";
 export const MSG_COMPRA_CANCELAR_JA_CANCELADA = "Esta compra já está cancelada.";
 export const MSG_COMPRA_CANCELAR_NAO_CONCLUIDA = "Só é possível cancelar uma compra concluída.";

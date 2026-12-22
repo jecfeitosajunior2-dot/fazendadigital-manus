@@ -27,6 +27,7 @@ export type CompraListagemRow = {
   fornecedor?: string | null;
   fornecedorId?: number | null;
   fazendaId?: number | null;
+  fazendaNome?: string | null;
   quantidadeAnimais?: number | null;
   valorTotal?: string | number | null;
   custoTotal?: string | number | null;
@@ -177,7 +178,7 @@ export function filtrarComprasListagem(
       return false;
     }
     if (!busca) return true;
-    return [compra.fornecedor, compra.data].some(campo =>
+    return [compra.fornecedor, compra.data, compra.fazendaNome].some(campo =>
       String(campo ?? "").toLowerCase().includes(busca),
     );
   });
@@ -302,7 +303,7 @@ export const COMPRAS_LISTAGEM_CABECALHOS = [
   "Peso",
   "R$/kg médio",
   "Valor Total",
-  "Status",
+  "Situação",
   "Ações",
 ] as const;
 
@@ -364,7 +365,7 @@ export const COMPRAS_LISTAGEM_EXPORT_HEADERS = [
   "Peso",
   "R$/kg médio",
   "Valor Total",
-  "Status",
+  "Situação",
 ] as const;
 
 function metricaOuTraco(

@@ -26,6 +26,7 @@ import { COMPRA_VENDA_COMPRADORES_LEGADO_PATH, FINANCEIRO_PESSOAS_PATH } from ".
 import NovaVendaPage from "./pages/NovaVendaPage";
 import NovaCompraPage from "./pages/NovaCompraPage";
 import CompraDetalhePage from "./pages/CompraDetalhePage";
+import CompraDocumentosPage from "./pages/CompraDocumentosPage";
 import CompraRecebimentoPage from "./pages/CompraRecebimentoPage";
 import VendaDetalhePage from "./pages/VendaDetalhePage";
 import { NewAnimalPage } from "./pages/NewAnimalPage";
@@ -240,7 +241,9 @@ function ProtectedRoutes() {
       {/* Purchase and Sale */}
       <Route path="/compra-venda/visao-geral" component={() => <RedirectTo to={COMPRA_VENDA_COMPRAS_PATH} />} />
       <Route path="/compra-venda/compras/nova" component={NovaCompraPage} />
+      <Route path="/compra-venda/compras/:id/editar" component={NovaCompraPage} />
       <Route path="/compra-venda/compras/:id/recebimento" component={CompraRecebimentoPage} />
+      <Route path="/compra-venda/compras/:id/documentos" component={CompraDocumentosPage} />
       <Route path="/compra-venda/compras/:id" component={CompraDetalhePage} />
       <Route path="/compra-venda/compras" component={PurchasesPage} />
       <Route path="/compra-venda/vendas/nova" component={NovaVendaPage} />

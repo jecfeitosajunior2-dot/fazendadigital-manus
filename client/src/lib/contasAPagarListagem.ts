@@ -8,6 +8,7 @@
 
 import { toCentavos } from "@shared/financeiroMoeda";
 import {
+  FINANCEIRO_ORIGEM_COMPRA_ANIMAIS,
   FINANCEIRO_ORIGEM_COMPRA_INSUMOS,
   FINANCEIRO_ORIGEM_MANUAL,
   FINANCEIRO_ORIGEM_MANUTENCAO,
@@ -204,6 +205,7 @@ export function origemIdFinanceiroValido(origemId: number | null | undefined): o
 
 export function rotuloOrigemTitulo(origemTipo: string): string {
   if (origemTipo === FINANCEIRO_ORIGEM_COMPRA_INSUMOS) return "Compra";
+  if (origemTipo === FINANCEIRO_ORIGEM_COMPRA_ANIMAIS) return "Compra de Animais";
   if (origemTipo === FINANCEIRO_ORIGEM_MANUTENCAO) return "Manutenção";
   if (origemTipo === FINANCEIRO_ORIGEM_MANUAL) return "Manual";
   if (origemTipo === FINANCEIRO_ORIGEM_VENDA_ANIMAIS) return "Venda de Animais";

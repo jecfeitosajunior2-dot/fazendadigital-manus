@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useParams } from "wouter";
 import { Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import AppLayout from "@/components/AppLayout";
-import { useConfirm } from "@/components/ConfirmDialog";
 import FazendaOverviewSelect from "@/components/FazendaOverviewSelect";
 import { fazendasParaLancamento } from "@/lib/fazendasListagem";
 import {
@@ -19,8 +18,9 @@ import { formatCurrencyBrl, parseCurrencyBrl } from "@/lib/utils";
 import {
   COMPRA_VENDA_COMPRAS_PATH,
   COMPRA_VENDA_COMPRA_NOVA_PATH,
+  compraVendaCompraEditarPath,
 } from "@/lib/compraVendaCompradores";
-import { formatarMetricaPeso, formatarMetricaQuantidade, formatarMetricaValor } from "@/lib/compraVendaResumo";
+import { formatarMetricaPeso } from "@/lib/compraVendaResumo";
 import { persistRebanhoFazendaId, readPersistedRebanhoFazendaId } from "@shared/animal-filter-types";
 import { hojeISODate } from "@shared/animalBaixa";
 import { CATEGORIAS_POR_SEXO, getCategoriasPorSexo } from "@shared/animal-types";
@@ -32,9 +32,80 @@ import {
   type GrupoCompraValido,
   parsePrecoCompra,
 } from "@shared/compraComercial";
+import { CampoBusca } from "@/pages/ContasAReceberNovaPage";
 import { trpc } from "@/lib/trpc";
+import { VENDA_DOCUMENTO_MAX_BYTES } from "@shared/vendaDocumentos";
+import {
+  MSG_COMPRA_DEFINIR_DEPOIS_ORIENTACAO,
+  validarCondicaoPagamentoCompra,
+} from "@shared/compraFinanceiro";
+import {
+  alinharCondicaoNovaVendaAoTotal,
+  aplicarCondicaoNovaVenda,
+  aplicarQuantidadeParcelasNovaVenda,
+  atualizarLinhaParcelaNovaVenda,
+  CONDICAO_RECEBIMENTO_VENDA_OPCOES,
+  formatarCentavosNovaVenda,
+  formatarValorOficialNovaVenda,
+  lerRascunhoCondicaoNovaVenda,
+  mensagemDiferencaParcelasNovaVenda,
+  parcelasDoRascunhoNovaVenda,
+  resumoParcelasNovaVenda,
+  rascunhoInicialCondicaoNovaVenda,
+  type RascunhoCondicaoNovaVenda,
+} from "@/lib/novaVendaCondicao";
+import { formatarValorDigitadoDeOficial } from "@/lib/contasAPagarCondicao";
 
 const DRAFT_KEY = "fd_compras_nova_form_draft";
+const FONTE_LISTA = "Inter, sans-serif";
+const estiloTitulo = { fontFamily: FONTE_LISTA, fontSize: "24px", fontWeight: 600 } as const;
+const estiloSecao = { fontFamily: FONTE_LISTA, fontSize: "16px", fontWeight: 600 } as const;
+const estiloResumo = { fontFamily: FONTE_LISTA, fontSize: "14px", fontWeight: 400 } as const;
+const estiloBotao = { fontFamily: FONTE_LISTA, fontSize: "14px", fontWeight: 600 } as const;
+
+type TipoDocumentoCompra = "gta" | "nota_fiscal";
+
+const arquivosPendentesNovaCompra: { gta: File | null; nota_fiscal: File | null } = {
+  gta: null,
+  nota_fiscal: null,
+};
+
+function lerArquivoEscolhido(
+  evento: { currentTarget: HTMLInputElement; stopPropagation: () => void },
+  aoEscolher: (arquivo: File) => void,
+) {
+  evento.stopPropagation();
+  const input = evento.currentTarget;
+  const arquivo = input.files?.[0] ?? null;
+  try {
+    input.value = "";
+  } catch {
+    // Alguns navegadores recusam limpar o campo no mesmo instante da escolha.
+  }
+  input.blur();
+  if (!arquivo) return;
+  window.setTimeout(() => aoEscolher(arquivo), 0);
+}
+
+function arquivoPdfValido(arquivo: File): string | null {
+  const nome = arquivo.name.toLowerCase();
+  const pdf = arquivo.type === "application/pdf" || nome.endsWith(".pdf");
+  if (!pdf) return "Anexe um arquivo PDF.";
+  if (arquivo.size > VENDA_DOCUMENTO_MAX_BYTES) return "O PDF deve ter no máximo 10 MB.";
+  return null;
+}
+
+function lerArquivoBase64(arquivo: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result ?? "");
+      resolve(result.split(",")[1] ?? "");
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(arquivo);
+  });
+}
 
 type GrupoDraft = {
   key: string;
@@ -42,6 +113,7 @@ type GrupoDraft = {
   sexo: "macho" | "femea";
   quantidade: string;
   pesoTotal: string;
+  preco: string;
 };
 
 type CompraDraft = {
@@ -54,6 +126,7 @@ type CompraDraft = {
   frete: string;
   outros: string;
   grupos: GrupoDraft[];
+  condicaoPagamento?: unknown;
 };
 
 function novoGrupo(sexo: "macho" | "femea" = "macho"): GrupoDraft {
@@ -63,17 +136,43 @@ function novoGrupo(sexo: "macho" | "femea" = "macho"): GrupoDraft {
     sexo,
     quantidade: "",
     pesoTotal: "",
+    preco: "",
   };
+}
+
+function gruposDoRascunho(grupos: GrupoDraft[] | undefined): GrupoDraft[] {
+  if (!grupos?.length) return [novoGrupo()];
+  return grupos.map(grupo => ({
+    ...novoGrupo(grupo.sexo === "femea" ? "femea" : "macho"),
+    ...grupo,
+    preco: grupo.preco ?? "",
+  }));
 }
 
 function formatMoney(n: number) {
   return n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
+function moedaDoNumero(valor: number | null | undefined) {
+  if (valor == null || !Number.isFinite(valor) || valor <= 0) return "";
+  return formatCurrencyBrl(String(Math.round(valor * 100)));
+}
+
+function pesoDoNumero(valor: number | null | undefined) {
+  if (valor == null || !Number.isFinite(valor) || valor <= 0) return "";
+  return String(valor).replace(".", ",");
+}
+
 export default function NovaCompraPage() {
   const [, setLocation] = useLocation();
-  const confirm = useConfirm();
+  const params = useParams<{ id?: string }>();
+  const compraId = Number(params.id);
+  const editando = Number.isInteger(compraId) && compraId > 0;
   const utils = trpc.useUtils();
+  const detalheQuery = trpc.compras.get.useQuery(
+    { id: compraId },
+    { enabled: editando },
+  );
   const { data: fazendasConta = [] } = trpc.fazendas.list.useQuery();
   const fazendas = fazendasParaLancamento(fazendasConta);
   const { data: fornecedores = [] } = trpc.pessoas.list.useQuery({ tipo: "fornecedor" });
@@ -88,18 +187,24 @@ export default function NovaCompraPage() {
   const [fornecedorId, setFornecedorId] = useState("");
   const [referencia, setReferencia] = useState("");
   const [forma, setForma] = useState<FormaPrecificacaoCompra>("kg");
-  const [preco, setPreco] = useState("");
   const [frete, setFrete] = useState("");
   const [outros, setOutros] = useState("");
   const [grupos, setGrupos] = useState<GrupoDraft[]>([novoGrupo()]);
+  const [condicaoPagamento, setCondicaoPagamento] = useState<RascunhoCondicaoNovaVenda>(
+    rascunhoInicialCondicaoNovaVenda,
+  );
+  const [hidratou, setHidratou] = useState(!editando);
+  const [arquivoGta, setArquivoGta] = useState<File | null>(arquivosPendentesNovaCompra.gta);
+  const [arquivoNf, setArquivoNf] = useState<File | null>(arquivosPendentesNovaCompra.nota_fiscal);
+  const anexarMut = trpc.compras.documentosAnexar.useMutation();
 
   useEffect(() => {
-    if (!fazendaId && fazendaInicial) setFazendaId(fazendaInicial);
-  }, [fazendaId, fazendaInicial]);
+    if (!editando && !fazendaId && fazendaInicial) setFazendaId(fazendaInicial);
+  }, [editando, fazendaId, fazendaInicial]);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const novoFornecedorId = params.get("fornecedorId");
+    const busca = new URLSearchParams(window.location.search);
+    const novoFornecedorId = busca.get("fornecedorId");
     const raw = sessionStorage.getItem(DRAFT_KEY);
     if (raw) {
       try {
@@ -109,10 +214,14 @@ export default function NovaCompraPage() {
         setFornecedorId(draft.fornecedorId);
         setReferencia(draft.referencia);
         setForma(draft.forma === "cabeca" ? "cabeca" : "kg");
-        setPreco(draft.preco);
         setFrete(draft.frete);
         setOutros(draft.outros);
-        setGrupos(draft.grupos?.length ? draft.grupos : [novoGrupo()]);
+        setGrupos(gruposDoRascunho(draft.grupos).map(grupo => ({
+          ...grupo,
+          preco: grupo.preco || draft.preco || "",
+        })));
+        setCondicaoPagamento(lerRascunhoCondicaoNovaVenda(draft.condicaoPagamento));
+        setHidratou(true);
       } catch {
         /* rascunho inválido */
       }
@@ -120,11 +229,50 @@ export default function NovaCompraPage() {
     }
     if (novoFornecedorId) {
       setFornecedorId(novoFornecedorId);
-      params.delete("fornecedorId");
-      const qs = params.toString();
+      busca.delete("fornecedorId");
+      const qs = busca.toString();
       window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
     }
   }, []);
+
+  useEffect(() => {
+    const detalhe = detalheQuery.data;
+    if (!editando || hidratou || !detalhe) return;
+    setFazendaId(detalhe.fazendaId != null ? String(detalhe.fazendaId) : "");
+    setData(String(detalhe.data).slice(0, 10));
+    setFornecedorId(detalhe.fornecedorId != null ? String(detalhe.fornecedorId) : "");
+    setReferencia(detalhe.referencia ?? "");
+    setForma(detalhe.formaPrecificacao === "cabeca" ? "cabeca" : "kg");
+    setFrete(moedaDoNumero(detalhe.valores.frete));
+    setOutros(moedaDoNumero(detalhe.valores.outrosCustos));
+    setGrupos(
+      detalhe.grupos.length
+        ? detalhe.grupos.map(grupo => ({
+            key: `grupo-${grupo.id}`,
+            categoria: grupo.categoria,
+            sexo: grupo.sexo === "femea" ? "femea" : "macho",
+            quantidade: String(grupo.quantidade || ""),
+            pesoTotal: pesoDoNumero(grupo.pesoTotal),
+            preco: moedaDoNumero(grupo.precoUnitario),
+          }))
+        : [novoGrupo()],
+    );
+    const financeiro = detalheQuery.data.financeiro;
+    if (financeiro?.condicao) {
+      const linhas = financeiro.parcelas.map(parcela => ({
+        numero: parcela.numero,
+        vencimento: parcela.vencimento,
+        valor: formatarValorDigitadoDeOficial(parcela.valorOriginal),
+      }));
+      setCondicaoPagamento({
+        condicao: financeiro.condicao,
+        vencimentoPrazo: financeiro.condicao === "a_prazo" ? (linhas[0]?.vencimento ?? "") : "",
+        quantidadeParcelas: Math.max(2, linhas.length || 2),
+        linhas,
+      });
+    }
+    setHidratou(true);
+  }, [detalheQuery.data, editando, hidratou]);
 
   const fazendaNum = fazendaId ? Number(fazendaId) : 0;
 
@@ -137,15 +285,54 @@ export default function NovaCompraPage() {
     if (n > 0) persistRebanhoFazendaId(id);
   };
 
+  const escolherDocumento = (tipo: TipoDocumentoCompra, arquivo: File) => {
+    const erro = arquivoPdfValido(arquivo);
+    if (erro) {
+      toast.error(erro);
+      return;
+    }
+    if (tipo === "gta") {
+      arquivosPendentesNovaCompra.gta = arquivo;
+      setArquivoGta(arquivo);
+      return;
+    }
+    arquivosPendentesNovaCompra.nota_fiscal = arquivo;
+    setArquivoNf(arquivo);
+  };
+
+  const enviarDocumentos = async (idCompra: number, existentes: Array<{ tipo: string }>) => {
+    const pares: Array<{ tipo: TipoDocumentoCompra; arquivo: File | null }> = [
+      { tipo: "gta", arquivo: arquivoGta },
+      { tipo: "nota_fiscal", arquivo: arquivoNf },
+    ];
+    for (const par of pares) {
+      if (!par.arquivo) continue;
+      const data = await lerArquivoBase64(par.arquivo);
+      await anexarMut.mutateAsync({
+        compraId: idCompra,
+        tipo: par.tipo,
+        data,
+        nomeOriginal: par.arquivo.name,
+        mimeType: par.arquivo.type || undefined,
+        substituir: existentes.some(doc => doc.tipo === par.tipo),
+      });
+    }
+    arquivosPendentesNovaCompra.gta = null;
+    arquivosPendentesNovaCompra.nota_fiscal = null;
+  };
+
   const irCadastrarFornecedor = () => {
+    arquivosPendentesNovaCompra.gta = arquivoGta;
+    arquivosPendentesNovaCompra.nota_fiscal = arquivoNf;
     sessionStorage.setItem(
       DRAFT_KEY,
       JSON.stringify({
-        fazendaId, data, fornecedorId, referencia, forma, preco, frete, outros,
+        fazendaId, data, fornecedorId, referencia, forma, preco: grupos[0]?.preco ?? "", frete, outros,
         grupos,
+        condicaoPagamento,
       } satisfies CompraDraft),
     );
-    const retorno = COMPRA_VENDA_COMPRA_NOVA_PATH;
+    const retorno = editando ? compraVendaCompraEditarPath(compraId) : COMPRA_VENDA_COMPRA_NOVA_PATH;
     setLocation(`/financeiro/pessoas?novo=fornecedor&retorno=${encodeURIComponent(retorno)}`);
   };
 
@@ -156,7 +343,7 @@ export default function NovaCompraPage() {
         fornecedorId: Number(fornecedorId) || 0,
         data,
         formaPrecificacao: forma,
-        precoUnitario: parsePrecoCompra(parseCurrencyBrl(preco)),
+        precoUnitario: parsePrecoCompra(parseCurrencyBrl(grupos[0]?.preco ?? "")),
         frete: parseCurrencyBrl(frete) || 0,
         outrosCustos: parseCurrencyBrl(outros) || 0,
         modoIdentificacao: MODO_IDENTIFICACAO_COMPRA_LEGADO,
@@ -165,14 +352,33 @@ export default function NovaCompraPage() {
           sexo: g.sexo,
           quantidade: g.quantidade,
           pesoTotal: g.pesoTotal,
+          precoUnitario: g.preco.trim() ? parseCurrencyBrl(g.preco) : "",
         })),
       }),
-    [fazendaNum, fornecedorId, data, forma, preco, frete, outros, grupos],
+    [fazendaNum, fornecedorId, data, forma, frete, outros, grupos],
   );
+
+  const totalOficialCondicao = avaliacao.ok ? avaliacao.calculado.custoTotal : null;
+
+  useEffect(() => {
+    setCondicaoPagamento(prev => {
+      const next = alinharCondicaoNovaVendaAoTotal(prev, {
+        dataVenda: data,
+        valorTotal: totalOficialCondicao,
+      });
+      return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
+    });
+  }, [data, totalOficialCondicao]);
+
+  const resumoParcelas = resumoParcelasNovaVenda(totalOficialCondicao, condicaoPagamento.linhas);
 
   const confirmarMut = trpc.compras.confirmarNaoIdentificados.useMutation({
     onError: e => toast.error(e.message),
   });
+  const atualizarMut = trpc.compras.atualizarNaoIdentificados.useMutation({
+    onError: e => toast.error(e.message),
+  });
+  const salvando = confirmarMut.isPending || atualizarMut.isPending || anexarMut.isPending;
 
   const confirmar = async () => {
     if (!avaliacao.ok) {
@@ -180,27 +386,17 @@ export default function NovaCompraPage() {
       return;
     }
     const calc = avaliacao.calculado;
-    const fornecedorNome = fornecedores.find(f => String(f.id) === fornecedorId)?.nome ?? "—";
-    const ok = await confirm({
-      title: "Confirmar Compra",
-      confirmText: "Confirmar Compra",
-      variant: "success",
-      description: (
-        <div className="space-y-1 text-[13px] text-gray-700">
-          <p>Fornecedor: <span className="font-medium">{fornecedorNome}</span></p>
-          <p>Data: <span className="font-medium">{data.split("-").reverse().join("/")}</span></p>
-          <p>Forma: <span className="font-medium">{FORMA_PRECIFICACAO_COMPRA_LABEL[forma]}</span></p>
-          <p>Animais: <span className="font-medium">{calc.quantidadeTotal}</span></p>
-          {calc.pesoTotal != null && calc.pesoTotal > 0 ? (
-            <p>Peso total: <span className="font-medium">{formatarMetricaPeso({ kind: "known", value: calc.pesoTotal })}</span></p>
-          ) : null}
-          <p>Custo total: <span className="font-medium">{formatMoney(calc.custoTotal)}</span></p>
-        </div>
-      ),
+    const condicaoOk = validarCondicaoPagamentoCompra({
+      data,
+      valorTotal: calc.custoTotal,
+      condicao: condicaoPagamento.condicao,
+      parcelas: parcelasDoRascunhoNovaVenda(condicaoPagamento),
     });
-    if (!ok) return;
-
-    await confirmarMut.mutateAsync({
+    if (!condicaoOk.ok) {
+      toast.error(condicaoOk.message);
+      return;
+    }
+    const payload = {
       fazendaId: fazendaNum,
       data,
       fornecedorId: Number(fornecedorId),
@@ -215,16 +411,72 @@ export default function NovaCompraPage() {
         sexo: g.sexo,
         quantidade: g.quantidade,
         pesoTotal: g.pesoTotal,
+        precoUnitario: g.precoUnitario,
       })),
-    });
-    toast.success("Compra confirmada.");
-    await utils.compras.list.invalidate();
+      condicao: condicaoOk.condicao,
+      parcelas: condicaoOk.parcelas,
+    };
+
+    if (editando) {
+      await atualizarMut.mutateAsync({ id: compraId, ...payload });
+      try {
+        await enviarDocumentos(compraId, detalheQuery.data?.documentos ?? []);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "A compra foi salva, mas o PDF não foi anexado.");
+      }
+      toast.success("Compra atualizada.");
+      await Promise.all([
+        utils.compras.list.invalidate(),
+        utils.compras.get.invalidate({ id: compraId }),
+      ]);
+    } else {
+      const salva = await confirmarMut.mutateAsync(payload);
+      try {
+        await enviarDocumentos(salva.compraId, []);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "A compra foi salva, mas o PDF não foi anexado.");
+      }
+      toast.success("Compra confirmada.");
+      await utils.compras.list.invalidate();
+    }
     setLocation(COMPRA_VENDA_COMPRAS_PATH);
   };
 
   const atualizarGrupo = (key: string, patch: Partial<GrupoDraft>) => {
     setGrupos(prev => prev.map(g => (g.key === key ? { ...g, ...patch } : g)));
   };
+
+  const adicionarGrupo = () => {
+    setGrupos(prev => [...prev, { ...novoGrupo(), preco: prev[0]?.preco ?? "" }]);
+  };
+
+  const removerGrupo = (key: string) => {
+    setGrupos(prev => (prev.length === 1 ? prev : prev.filter(g => g.key !== key)));
+  };
+
+  if (editando && (detalheQuery.isLoading || !hidratou)) {
+    return (
+      <AppLayout>
+        <p className="text-[14px] text-gray-400">Carregando...</p>
+      </AppLayout>
+    );
+  }
+
+  if (editando && (detalheQuery.error || !detalheQuery.data)) {
+    return (
+      <AppLayout>
+        <p className="text-[14px] text-gray-500">Compra não encontrada.</p>
+      </AppLayout>
+    );
+  }
+
+  if (editando && detalheQuery.data && !detalheQuery.data.podeCancelar) {
+    return (
+      <AppLayout>
+        <p className="text-[14px] text-gray-500">Esta compra já tem animal vinculado e não pode ser editada.</p>
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout>
@@ -237,19 +489,19 @@ export default function NovaCompraPage() {
         <span className="material-icons text-[18px] group-hover:-translate-x-0.5 transition-transform">
           arrow_back
         </span>
-        <span className="text-[13px]">Voltar</span>
+        <span className="text-[13px]" style={{ fontFamily: FONTE_LISTA }}>Voltar</span>
       </button>
 
       <div className="space-y-5 pb-10">
-        <div>
-          <h1 className="text-[20px] font-semibold text-gray-900" style={{ fontFamily: "Fraunces, serif" }}>
-            Nova Compra
+        <div className="bg-white border border-gray-200 rounded shadow-sm px-5 py-4">
+          <h1 className="text-gray-900" style={estiloTitulo}>
+            {editando ? "Editar Compra" : "Nova Compra"}
           </h1>
         </div>
 
-        <div className="bg-white border border-gray-200 rounded shadow-sm overflow-hidden">
+        <div className="relative z-20 bg-white border border-gray-200 rounded shadow-sm">
           <div className="px-5 py-4 border-b border-gray-100">
-            <h2 className="text-[13px] font-semibold text-[#4ECDC4]">Dados da Compra</h2>
+            <h2 className="text-[#4ECDC4]" style={estiloSecao}>Dados da Compra</h2>
           </div>
           <div className="p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(10.5rem,12rem)] gap-3 items-start">
@@ -278,21 +530,15 @@ export default function NovaCompraPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
                 <FormLabel required>Fornecedor</FormLabel>
-                <FormNativeSelect
-                  variant="light"
-                  value={fornecedorId}
-                  onChange={setFornecedorId}
-                  placeholder="Selecione o fornecedor"
-                  options={fornecedores.map(f => ({ value: String(f.id), label: f.nome }))}
+                <CampoBusca
                   required
+                  value={fornecedorId}
+                  placeholder="Digite o nome"
+                  opcoes={fornecedores.map(f => ({ id: String(f.id), nome: f.nome }))}
+                  cadastrarRotulo="Cadastrar fornecedor"
+                  onChange={setFornecedorId}
+                  onCadastrar={irCadastrarFornecedor}
                 />
-                <button
-                  type="button"
-                  onClick={irCadastrarFornecedor}
-                  className="mt-1.5 text-[11px] font-medium text-[#4ECDC4] hover:underline"
-                >
-                  + Cadastrar fornecedor
-                </button>
               </div>
               <div>
                 <FormLabel>Referência da compra</FormLabel>
@@ -322,11 +568,12 @@ export default function NovaCompraPage() {
 
         <div className="bg-white border border-gray-200 rounded shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3">
-                <h2 className="text-[13px] font-semibold text-[#4ECDC4]">Composição dos Animais</h2>
+                <h2 className="text-[#4ECDC4]" style={estiloSecao}>Composição dos Animais</h2>
                 <button
                   type="button"
-                  onClick={() => setGrupos(prev => [...prev, novoGrupo()])}
-                  className="text-[11px] font-medium text-[#4ECDC4] hover:underline"
+                  onClick={adicionarGrupo}
+                  className="text-[#4ECDC4] hover:underline"
+                  style={estiloBotao}
                 >
                   + Adicionar grupo
                 </button>
@@ -337,7 +584,7 @@ export default function NovaCompraPage() {
                   const categorias = getCategoriasPorSexo(sexoLabel);
                   return (
                     <div key={grupo.key} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end border border-gray-100 rounded-lg p-3">
-                      <div className="sm:col-span-3">
+                      <div className="sm:col-span-2">
                         <FormLabel required>Sexo</FormLabel>
                         <FormNativeSelect
                           variant="light"
@@ -353,7 +600,7 @@ export default function NovaCompraPage() {
                           ]}
                         />
                       </div>
-                      <div className="sm:col-span-3">
+                      <div className="sm:col-span-2">
                         <FormLabel required>Categoria</FormLabel>
                         <FormNativeSelect
                           variant="light"
@@ -372,7 +619,7 @@ export default function NovaCompraPage() {
                           inputMode="numeric"
                         />
                       </div>
-                      <div className="sm:col-span-3">
+                      <div className="sm:col-span-2">
                         <FormLabel required={forma === "kg"}>Peso total (kg)</FormLabel>
                         <FormInput
                           variant="light"
@@ -381,10 +628,19 @@ export default function NovaCompraPage() {
                           placeholder={forma === "kg" ? "Obrigatório" : "Opcional"}
                         />
                       </div>
-                      <div className="sm:col-span-1 flex justify-end">
+                      <div className="sm:col-span-3">
+                        <FormLabel required>{forma === "kg" ? "Preço por kg" : "Preço por cabeça"}</FormLabel>
+                        <input
+                          value={grupo.preco}
+                          onChange={e => atualizarGrupo(grupo.key, { preco: formatCurrencyBrl(e.target.value) })}
+                          placeholder="R$ 0,00"
+                          className={`${formControlFlatCls} bg-white outline-none placeholder:text-gray-400`}
+                        />
+                      </div>
+                      <div className="sm:col-span-1 flex justify-start">
                         <button
                           type="button"
-                          onClick={() => setGrupos(prev => (prev.length === 1 ? prev : prev.filter(g => g.key !== grupo.key)))}
+                          onClick={() => removerGrupo(grupo.key)}
                           className="p-2 text-gray-400 hover:text-red-500"
                           title="Excluir grupo"
                         >
@@ -399,19 +655,10 @@ export default function NovaCompraPage() {
 
             <div className="bg-white border border-gray-200 rounded shadow-sm overflow-hidden">
               <div className="px-5 py-4 border-b border-gray-100">
-                <h2 className="text-[13px] font-semibold text-[#4ECDC4]">Valores da Aquisição</h2>
+                <h2 className="text-[#4ECDC4]" style={estiloSecao}>Valores da Aquisição</h2>
               </div>
               <div className="p-5 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <FormLabel required>{forma === "kg" ? "Preço por kg" : "Preço por cabeça"}</FormLabel>
-                    <input
-                      value={preco}
-                      onChange={e => setPreco(formatCurrencyBrl(e.target.value))}
-                      placeholder="R$ 0,00"
-                      className={`${formControlFlatCls} bg-white outline-none placeholder:text-gray-400`}
-                    />
-                  </div>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <FormLabel>Frete</FormLabel>
                     <input
@@ -433,7 +680,19 @@ export default function NovaCompraPage() {
                 </div>
 
                 {avaliacao.ok ? (
-                  <div className="border border-gray-100 rounded-lg p-4 text-[13px] text-gray-700 space-y-1.5">
+                  <div className="border border-gray-100 rounded-lg p-4 text-gray-700 space-y-1.5" style={estiloResumo}>
+                    <div className="flex justify-between gap-4">
+                      <span>Animais</span>
+                      <span className="font-medium tabular-nums">{avaliacao.calculado.quantidadeTotal}</span>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span>Peso</span>
+                      <span className="tabular-nums">
+                        {avaliacao.calculado.pesoTotal != null
+                          ? formatarMetricaPeso({ kind: "known", value: avaliacao.calculado.pesoTotal })
+                          : "—"}
+                      </span>
+                    </div>
                     <div className="flex justify-between gap-4">
                       <span>Valor dos animais</span>
                       <span className="font-medium tabular-nums">{formatMoney(avaliacao.calculado.valorAnimais)}</span>
@@ -450,7 +709,7 @@ export default function NovaCompraPage() {
                       <span>Custo total</span>
                       <span className="tabular-nums">{formatMoney(avaliacao.calculado.custoTotal)}</span>
                     </div>
-                    <div className="flex justify-between gap-4 text-[12px] text-gray-500 pt-1">
+                    <div className="flex justify-between gap-4 text-gray-500 pt-1">
                       <span>Custo médio/cabeça</span>
                       <span className="tabular-nums">
                         {avaliacao.calculado.custoMedioCabeca != null
@@ -458,7 +717,7 @@ export default function NovaCompraPage() {
                           : "—"}
                       </span>
                     </div>
-                    <div className="flex justify-between gap-4 text-[12px] text-gray-500">
+                    <div className="flex justify-between gap-4 text-gray-500">
                       <span>Custo médio/kg</span>
                       <span className="tabular-nums">
                         {avaliacao.calculado.custoMedioKg != null
@@ -467,38 +726,210 @@ export default function NovaCompraPage() {
                       </span>
                     </div>
                   </div>
-                ) : (
-                  <p className="text-[11px] text-gray-500">
-                    Preencha os grupos e o preço para ver o cálculo. {avaliacao.message}
-                  </p>
-                )}
+                ) : null}
+              </div>
+            </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  <div className="bg-gray-50 rounded-lg border border-gray-100 p-3">
-                    <p className="text-[10px] uppercase text-gray-500">Animais</p>
-                    <p className="text-[18px] font-bold text-gray-800">
-                      {avaliacao.ok
-                        ? formatarMetricaQuantidade({ kind: "known", value: avaliacao.calculado.quantidadeTotal })
-                        : "—"}
-                    </p>
-                  </div>
-                  <div className="bg-gray-50 rounded-lg border border-gray-100 p-3">
-                    <p className="text-[10px] uppercase text-gray-500">Peso</p>
-                    <p className="text-[18px] font-bold text-gray-800">
-                      {avaliacao.ok && avaliacao.calculado.pesoTotal != null
-                        ? formatarMetricaPeso({ kind: "known", value: avaliacao.calculado.pesoTotal })
-                        : "—"}
-                    </p>
-                  </div>
-                  <div className="bg-gray-50 rounded-lg border border-gray-100 p-3 col-span-2 sm:col-span-1">
-                    <p className="text-[10px] uppercase text-gray-500">Custo total</p>
-                    <p className="text-[18px] font-bold text-gray-800">
-                      {avaliacao.ok
-                        ? formatarMetricaValor({ kind: "known", value: avaliacao.calculado.custoTotal })
-                        : "—"}
-                    </p>
-                  </div>
+            <div className="bg-white border border-gray-200 rounded shadow-sm">
+              <div className="px-5 py-4 border-b border-gray-100">
+                <h2 className="text-[#4ECDC4]" style={estiloSecao}>Condições de pagamento</h2>
+              </div>
+              <div className="p-5 space-y-4">
+                <div className="flex flex-wrap gap-2">
+                  {CONDICAO_RECEBIMENTO_VENDA_OPCOES.map(opcao => {
+                    const ativa = condicaoPagamento.condicao === opcao.value;
+                    return (
+                      <button
+                        key={opcao.value}
+                        type="button"
+                        onClick={() => setCondicaoPagamento(prev => aplicarCondicaoNovaVenda(prev, opcao.value, {
+                          dataVenda: data,
+                          valorTotal: totalOficialCondicao,
+                        }))}
+                        className={`px-3 py-1.5 rounded-full text-[13px] font-semibold border transition-colors ${
+                          ativa
+                            ? "bg-[#4ECDC4] text-gray-900 border-[#4ECDC4]"
+                            : "bg-white text-gray-600 border-gray-200 hover:border-gray-300"
+                        }`}
+                        aria-pressed={ativa}
+                      >
+                        {opcao.label}
+                      </button>
+                    );
+                  })}
                 </div>
+
+                {condicaoPagamento.condicao === "a_vista" ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <FormLabel>Valor total</FormLabel>
+                      <FormInput
+                        variant="light"
+                        readOnly
+                        value={formatarValorOficialNovaVenda(totalOficialCondicao)}
+                        onChange={() => {}}
+                      />
+                    </div>
+                    <div>
+                      <FormLabel>Parcelas</FormLabel>
+                      <FormInput variant="light" readOnly value="1" onChange={() => {}} />
+                    </div>
+                    <div>
+                      <FormLabel>Vencimento</FormLabel>
+                      <FormInput
+                        variant="light"
+                        readOnly
+                        value={data.split("-").reverse().join("/")}
+                        onChange={() => {}}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+
+                {condicaoPagamento.condicao === "a_prazo" ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <FormLabel>Valor total</FormLabel>
+                      <FormInput
+                        variant="light"
+                        readOnly
+                        value={formatarValorOficialNovaVenda(totalOficialCondicao)}
+                        onChange={() => {}}
+                      />
+                    </div>
+                    <div>
+                      <FormLabel required>Vencimento</FormLabel>
+                      <FormDatePicker
+                        value={condicaoPagamento.linhas[0]?.vencimento ?? ""}
+                        onChange={v => setCondicaoPagamento(prev => atualizarLinhaParcelaNovaVenda(prev, 1, "vencimento", v))}
+                        minHeight={34}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+
+                {condicaoPagamento.condicao === "parcelado" ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <FormLabel required>Quantidade de parcelas</FormLabel>
+                        <input
+                          type="number"
+                          min={2}
+                          max={60}
+                          value={condicaoPagamento.quantidadeParcelas}
+                          onChange={e => setCondicaoPagamento(prev => aplicarQuantidadeParcelasNovaVenda(
+                            prev,
+                            Number(e.target.value),
+                            totalOficialCondicao,
+                          ))}
+                          className={`${formControlFlatCls} bg-white outline-none`}
+                        />
+                      </div>
+                      <div>
+                        <FormLabel>Total parcelado</FormLabel>
+                        <FormInput
+                          variant="light"
+                          readOnly
+                          value={formatarCentavosNovaVenda(resumoParcelas.somaCentavos)}
+                          onChange={() => {}}
+                        />
+                      </div>
+                      <div>
+                        <FormLabel>Diferença</FormLabel>
+                        <FormInput
+                          variant="light"
+                          readOnly
+                          value={formatarCentavosNovaVenda(resumoParcelas.restanteCentavos)}
+                          onChange={() => {}}
+                        />
+                      </div>
+                    </div>
+                    {mensagemDiferencaParcelasNovaVenda(resumoParcelas.restanteCentavos) ? (
+                      <p className="text-[12px] text-amber-800">{mensagemDiferencaParcelasNovaVenda(resumoParcelas.restanteCentavos)}</p>
+                    ) : null}
+                    <div className="border border-gray-100 rounded overflow-x-auto bg-white">
+                      <table className="w-full text-[13px]">
+                        <thead className="bg-gray-50 border-b border-gray-200">
+                          <tr>
+                            <th className="px-3 py-2 text-left text-[12px] font-medium text-gray-500">Nº</th>
+                            <th className="px-3 py-2 text-left text-[12px] font-medium text-gray-500">Vencimento</th>
+                            <th className="px-3 py-2 text-right text-[12px] font-medium text-gray-500">Valor</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {condicaoPagamento.linhas.map(linha => (
+                            <tr key={linha.numero} className="border-t border-gray-50">
+                              <td className="px-3 py-1.5 text-gray-700">{linha.numero}</td>
+                              <td className="px-3 py-1.5">
+                                <FormDatePicker
+                                  value={linha.vencimento}
+                                  onChange={v => setCondicaoPagamento(prev => atualizarLinhaParcelaNovaVenda(prev, linha.numero, "vencimento", v))}
+                                  minHeight={34}
+                                />
+                              </td>
+                              <td className="px-3 py-1.5">
+                                <input
+                                  value={linha.valor}
+                                  onChange={e => setCondicaoPagamento(prev => atualizarLinhaParcelaNovaVenda(prev, linha.numero, "valor", e.target.value))}
+                                  className="w-full text-right border border-gray-200 rounded px-2 py-1"
+                                />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : null}
+
+                {condicaoPagamento.condicao === "definir_depois" ? (
+                  <p className="text-[13px] text-gray-600 leading-relaxed">
+                    {MSG_COMPRA_DEFINIR_DEPOIS_ORIENTACAO}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded shadow-sm">
+              <div className="px-5 py-4 border-b border-gray-100">
+                <h2 className="text-[#4ECDC4]" style={estiloSecao}>Documentos</h2>
+              </div>
+              <div className="p-5 space-y-3">
+                {([
+                  { tipo: "gta" as const, label: "GTA", arquivo: arquivoGta },
+                  { tipo: "nota_fiscal" as const, label: "Nota Fiscal", arquivo: arquivoNf },
+                ]).map(slot => {
+                  const existente = detalheQuery.data?.documentos?.find(doc => doc.tipo === slot.tipo);
+                  const inputId = `nova-compra-anexo-${slot.tipo}`;
+                  return (
+                    <div key={slot.tipo} className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[12px] text-gray-500">{slot.label}</p>
+                        <p className="text-[14px] font-medium text-gray-800 truncate">
+                          {slot.arquivo?.name || existente?.nomeOriginal || "Nenhum arquivo anexado"}
+                        </p>
+                      </div>
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => document.getElementById(inputId)?.click()}
+                          className="px-3 min-h-[32px] rounded-lg border border-gray-200 text-[13px] font-medium text-gray-700 hover:bg-gray-50"
+                        >
+                          {slot.arquivo || existente ? "Trocar PDF" : "Anexar PDF"}
+                        </button>
+                        <input
+                          id={inputId}
+                          type="file"
+                          accept="application/pdf,.pdf"
+                          tabIndex={-1}
+                          className="absolute h-0 w-0 opacity-0"
+                          onChange={evento => lerArquivoEscolhido(evento, arquivo => escolherDocumento(slot.tipo, arquivo))}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -506,25 +937,26 @@ export default function NovaCompraPage() {
           <button
             type="button"
             onClick={() => setLocation(COMPRA_VENDA_COMPRAS_PATH)}
-            disabled={confirmarMut.isPending}
-            className="px-6 py-2 rounded-full text-[11px] font-semibold uppercase tracking-wide bg-[#EEEEEE] text-gray-700 hover:bg-gray-200 disabled:opacity-50 transition-colors"
+            disabled={salvando}
+            className="px-6 py-2 rounded-full uppercase tracking-wide bg-white border border-gray-300 text-gray-800 hover:bg-gray-50 disabled:opacity-50 transition-colors"
+            style={estiloBotao}
           >
             Cancelar
           </button>
           <button
             type="button"
-            disabled={confirmarMut.isPending}
+            disabled={salvando}
             onClick={() => void confirmar()}
-            className="inline-flex items-center px-6 py-2 rounded-full text-[11px] font-semibold uppercase tracking-wide text-gray-800 disabled:opacity-50 transition-opacity hover:opacity-90"
-            style={{ backgroundColor: FD_PRIMARY }}
+            className="inline-flex items-center px-6 py-2 rounded-full uppercase tracking-wide text-gray-800 disabled:opacity-50 transition-opacity hover:opacity-90"
+            style={{ backgroundColor: FD_PRIMARY, ...estiloBotao }}
           >
-            {confirmarMut.isPending ? (
+            {salvando ? (
               <>
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                 Salvando...
               </>
             ) : (
-              "Confirmar Compra"
+              editando ? "Salvar alterações" : "Confirmar Compra"
             )}
           </button>
         </div>

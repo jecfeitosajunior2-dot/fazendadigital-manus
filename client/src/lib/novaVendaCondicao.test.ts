@@ -212,7 +212,7 @@ describe("Nova Venda — condições de recebimento", () => {
   it("formata diferença e orientação sem fingir que o título já existe", () => {
     expect(formatarCentavosNovaVenda(1).replace(/\s/g, " ")).toContain("0,01");
     expect(mensagemDiferencaParcelasNovaVenda(0)).toBeNull();
-    expect(MSG_VENDA_CONDICAO_PREPARACAO).toContain("ainda não está ligada");
+    expect(MSG_VENDA_CONDICAO_PREPARACAO).toContain("Contas a Receber");
   });
 });
 

@@ -7,6 +7,7 @@ import CancelarVendaDialog from "@/components/venda/CancelarVendaDialog";
 import VendaDocumentosSection from "@/components/venda/VendaDocumentosSection";
 import { formatDateBR } from "@/lib/date-utils";
 import { COMPRA_VENDA_VENDAS_PATH } from "@/lib/compraVendaCompradores";
+import { contasAReceberDetalhePath } from "@/lib/contasAReceberListagem";
 import { isVendaStatus, labelStatusVenda } from "@/lib/vendasListagem";
 import {
   VENDA_DETALHE_EXPORT_TITULO,
@@ -193,6 +194,17 @@ export default function VendaDetalhePage() {
                 : "—"}
               {temRendimento ? ` · Rendimento ${rendimento.toLocaleString("pt-BR")}%` : ""}
             </p>
+            {data.financeiro?.tituloId ? (
+              <p className="mt-2 text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => setLocation(contasAReceberDetalhePath(data.financeiro!.tituloId))}
+                  className="font-medium text-[#0E7490] hover:underline"
+                >
+                  Contas a receber
+                </button>
+              </p>
+            ) : null}
 
             <div className="mt-4 pt-3 border-t border-gray-100 grid w-full grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-[12px]">
               <div>

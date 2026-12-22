@@ -13,8 +13,16 @@ export function compraVendaCompraDetalhePath(id: number): string {
   return `/compra-venda/compras/${id}`;
 }
 
+export function compraVendaCompraEditarPath(id: number): string {
+  return `/compra-venda/compras/${id}/editar`;
+}
+
 export function compraVendaCompraRecebimentoPath(id: number): string {
   return `/compra-venda/compras/${id}/recebimento`;
+}
+
+export function compraVendaCompraDocumentosPath(id: number): string {
+  return `/compra-venda/compras/${id}/documentos`;
 }
 
 export function buildCompraVendaVisaoGeralRetorno(fazendaId?: string): string {

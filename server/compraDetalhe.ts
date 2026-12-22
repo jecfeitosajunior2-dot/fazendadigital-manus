@@ -13,6 +13,7 @@ import {
   valoresOficiaisDaCompra,
   type VinculoAnimalCompra,
 } from "../shared/compraIdentificacao";
+import { lerTituloCompraAnimais } from "./compraFinanceiro";
 import { compraDocumentosService } from "./compraDocumentosDb";
 import { compraVisivelNoEscopo, type EscopoConsultaCompra } from "./consultaCompraAutorizada";
 import { db } from "./db";
@@ -58,6 +59,7 @@ export function montarDetalheCompra(input: {
     sexo: string;
     quantidade: number;
     pesoTotal?: unknown;
+    precoUnitario?: unknown;
   }>;
   vinculos: VinculoAnimalCompra[];
   fazendaNome: string | null;
@@ -72,6 +74,7 @@ export function montarDetalheCompra(input: {
     sexo: g.sexo,
     quantidade: Number(g.quantidade) || 0,
     pesoTotal: num(g.pesoTotal),
+    precoUnitario: num(g.precoUnitario),
   }));
 
   const identificacao = resumirIdentificacaoCompra({
@@ -129,6 +132,7 @@ export function montarDetalheCompra(input: {
       operacionalEncerrada: cancelada,
     },
     valores,
+    grupos,
   };
 }
 
@@ -205,5 +209,6 @@ export async function getCompraDetalhe(
     throw new TRPCError({ code: "NOT_FOUND", message: "Compra não encontrada." });
   }
   const documentos = await compraDocumentosService.listarPublicos(dono, compra.id);
-  return { ...detalhe, documentos };
+  const financeiro = await lerTituloCompraAnimais(dono, compra.id);
+  return { ...detalhe, documentos, financeiro };
 }

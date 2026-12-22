@@ -59,6 +59,7 @@ function DocumentoSlot({
   onBaixar,
   onSubstituir,
   onExcluir,
+  somenteLeitura = false,
 }: {
   operacaoId: number;
   dataAttr: "data-venda" | "data-compra";
@@ -66,13 +67,14 @@ function DocumentoSlot({
   label: string;
   documento?: DocumentoPublico;
   busy: boolean;
+  somenteLeitura?: boolean;
   onPick: (tipo: TipoDocumento, file: File) => void;
   onVisualizar: (doc: DocumentoPublico) => void;
   onBaixar: (doc: DocumentoPublico) => void;
   onSubstituir: (tipo: TipoDocumento) => void;
   onExcluir: (doc: DocumentoPublico) => void;
 }) {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputId = `anexo-${dataAttr}-${operacaoId}-${tipo}`;
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
@@ -92,79 +94,104 @@ function DocumentoSlot({
             >
               Visualizar
             </button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="grid place-items-center h-8 w-7 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 outline-none focus-visible:ring-2 focus-visible:ring-gray-300 disabled:opacity-50"
-                  aria-label={`Mais ações de ${label}`}
-                  title="Mais ações"
-                >
-                  <span className="material-icons text-[18px]" aria-hidden>
-                    more_vert
-                  </span>
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-[160px] z-[100]">
-                <DropdownMenuItem
-                  className="text-[12px] cursor-pointer"
-                  onSelect={() => onBaixar(documento)}
-                >
-                  Baixar
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="text-[12px] cursor-pointer"
-                  onSelect={() => onSubstituir(tipo)}
-                >
-                  Substituir
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="text-[12px] cursor-pointer text-red-600 focus:text-red-600 focus:bg-red-50"
-                  onSelect={() => onExcluir(documento)}
-                >
-                  Excluir
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {somenteLeitura ? (
+              <button
+                type="button"
+                onClick={() => onBaixar(documento)}
+                className="px-2.5 min-h-[32px] rounded-lg border border-gray-200 text-[11px] font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Baixar
+              </button>
+            ) : (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="grid place-items-center h-8 w-7 rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 outline-none focus-visible:ring-2 focus-visible:ring-gray-300 disabled:opacity-50"
+                    aria-label={`Mais ações de ${label}`}
+                    title="Mais ações"
+                  >
+                    <span className="material-icons text-[18px]" aria-hidden>
+                      more_vert
+                    </span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-[160px] z-[100]">
+                  <DropdownMenuItem
+                    className="text-[12px] cursor-pointer"
+                    onSelect={() => onBaixar(documento)}
+                  >
+                    Baixar
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="text-[12px] cursor-pointer"
+                    onSelect={() => onSubstituir(tipo)}
+                  >
+                    Substituir
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-[12px] cursor-pointer text-red-600 focus:text-red-600 focus:bg-red-50"
+                    onSelect={() => onExcluir(documento)}
+                  >
+                    Excluir
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </>
-        ) : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => inputRef.current?.click()}
-            className="px-3 min-h-[32px] rounded-lg border border-gray-200 text-[11px] font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-          >
-            Anexar PDF
-          </button>
+        ) : somenteLeitura ? null : (
+          <div className="relative">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => document.getElementById(inputId)?.click()}
+              className="px-3 min-h-[32px] rounded-lg border border-gray-200 text-[11px] font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              Anexar PDF
+            </button>
+            <input
+              id={inputId}
+              type="file"
+              accept="application/pdf,.pdf"
+              tabIndex={-1}
+              className="absolute h-0 w-0 opacity-0"
+              data-tipo={tipo}
+              {...{ [dataAttr]: operacaoId }}
+              onChange={e => lerArquivoEscolhido(e, file => onPick(tipo, file))}
+            />
+          </div>
         )}
-        <input
-          ref={inputRef}
-          type="file"
-          accept="application/pdf,.pdf"
-          className="sr-only"
-          data-tipo={tipo}
-          {...{ [dataAttr]: operacaoId }}
-          onChange={e => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) onPick(tipo, file);
-          }}
-        />
       </div>
     </div>
   );
+}
+
+function lerArquivoEscolhido(evento: { currentTarget: HTMLInputElement; stopPropagation: () => void }, aoEscolher: (arquivo: File) => void) {
+  evento.stopPropagation();
+  const input = evento.currentTarget;
+  const arquivo = input.files?.[0] ?? null;
+  try {
+    input.value = "";
+  } catch {
+    // Alguns navegadores recusam limpar o campo no mesmo instante da escolha.
+  }
+  input.blur();
+  if (!arquivo) return;
+  window.setTimeout(() => aoEscolher(arquivo), 0);
 }
 
 function DocumentosGtaNfSection({
   kind,
   operacaoId,
   documentos,
+  somenteLeitura = false,
 }: {
   kind: "venda" | "compra";
   operacaoId: number;
   documentos: DocumentoPublico[];
+  somenteLeitura?: boolean;
 }) {
   const confirm = useConfirm();
   const utils = trpc.useUtils();
@@ -301,22 +328,26 @@ function DocumentosGtaNfSection({
             }}
             onSubstituir={handleSubstituir}
             onExcluir={handleExcluir}
+            somenteLeitura={somenteLeitura}
           />
         ))}
       </div>
+      {somenteLeitura ? null : (
       <input
         ref={replaceInputRef}
         type="file"
         accept="application/pdf,.pdf"
-        className="sr-only"
+        tabIndex={-1}
+        className="absolute h-0 w-0 opacity-0"
         onChange={e => {
-          const file = e.target.files?.[0];
           const tipo = tipoSubstituicao;
-          e.target.value = "";
-          setTipoSubstituicao(null);
-          if (file && tipo) void handlePick(tipo, file);
+          lerArquivoEscolhido(e, file => {
+            setTipoSubstituicao(null);
+            if (tipo) void handlePick(tipo, file);
+          });
         }}
       />
+      )}
     </div>
   );
 }
@@ -334,9 +365,18 @@ export default function VendaDocumentosSection({
 export function CompraDocumentosSection({
   compraId,
   documentos,
+  somenteLeitura = false,
 }: {
   compraId: number;
   documentos: DocumentoPublico[];
+  somenteLeitura?: boolean;
 }) {
-  return <DocumentosGtaNfSection kind="compra" operacaoId={compraId} documentos={documentos} />;
+  return (
+    <DocumentosGtaNfSection
+      kind="compra"
+      operacaoId={compraId}
+      documentos={documentos}
+      somenteLeitura={somenteLeitura}
+    />
+  );
 }

@@ -60,6 +60,10 @@ describe("Compra e Venda — compradores ficam em Pessoas", () => {
     expect(COMPRA_VENDA_COMPRA_NOVA_PATH.startsWith(`${COMPRA_VENDA_COMPRAS_PATH}/`)).toBe(true);
     expect(compraVendaCompraDetalhePath(1)).toBe("/compra-venda/compras/1");
     expect(compraVendaCompraRecebimentoPath(1)).toBe("/compra-venda/compras/1/recebimento");
+    const { compraVendaCompraEditarPath } = await import("./compraVendaCompradores");
+    expect(compraVendaCompraEditarPath(1)).toBe("/compra-venda/compras/1/editar");
+    const { compraVendaCompraDocumentosPath } = await import("./compraVendaCompradores");
+    expect(compraVendaCompraDocumentosPath(1)).toBe("/compra-venda/compras/1/documentos");
   });
 
   it("anexa retorno da Visão Geral na lista e no recebimento", () => {

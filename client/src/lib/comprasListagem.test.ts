@@ -46,6 +46,7 @@ const comprasPage = modulePages.slice(
   modulePages.indexOf("export function PurchasesPage"),
   modulePages.indexOf("const VENDA_FILTRO_SELECT_EMPTY"),
 );
+const faixaFiltros = readFileSync(resolve(here, "../components/FaixaFiltrosListaCv.tsx"), "utf8");
 const vendasPage = modulePages.slice(modulePages.indexOf("export function SalesPage"));
 const listagemServer = readFileSync(resolve(here, "../../../server/comprasListagem.ts"), "utf8");
 const router = readFileSync(resolve(here, "../../../server/routers.ts"), "utf8");
@@ -234,14 +235,16 @@ describe("comprasListagem — filtros no padrão de Vendas", () => {
       status: "",
       identificacao: "",
     });
-    expect(comprasPage).toContain("limparFiltrosSecundarios");
     expect(comprasPage).toContain("setFazendaId");
-    expect(comprasPage).not.toMatch(/limparFiltrosSecundarios[\s\S]{0,200}setFazendaId\(""\)/);
   });
 
   it("K) nenhum resultado devolve lista vazia", () => {
     expect(filtrarComprasListagem(lista, { fazendaId: fazendaJ, busca: "xyz-inexistente" })).toEqual([]);
-    expect(comprasPage).toContain("Nenhuma compra encontrada com os filtros aplicados.");
+    expect(comprasPage).toContain("Nenhuma compra encontrada.");
+    expect(comprasPage).toContain("Nenhuma compra registrada.");
+    expect(comprasPage).not.toContain("CompraVendaCartEmptyIcon");
+    expect(vendasPage).toContain("Nenhuma venda registrada.");
+    expect(vendasPage).toContain("Nenhuma venda encontrada.");
   });
 
   it("L) paginação corta o conjunto já filtrado", () => {
@@ -276,49 +279,42 @@ describe("comprasListagem — filtros no padrão de Vendas", () => {
   });
 
   it("tela reusa o bloco de filtros de Vendas, sem clonar a tabela", () => {
-    expect(comprasPage).toContain("Fazenda");
-    expect(comprasPage).toContain("Fornecedor");
-    expect(comprasPage).toContain("Data inicial");
-    expect(comprasPage).toContain("Data final");
-    expect(comprasPage).toContain("Buscar por fornecedor ou data");
-    expect(comprasPage).toContain("Mais filtros");
-    expect(comprasPage).toContain("Identificação");
-    expect(comprasPage).toContain("opcoesIdentificacaoCompra");
-    expect(comprasPage).toContain("Limpar");
-    expect(comprasPage).toContain("Filtrar");
-    expect(comprasPage).toContain("VendaFilterSelect");
-    expect(comprasPage).toContain("FormDatePicker");
+    expect(comprasPage).toContain("FaixaFiltrosListaCv");
+    expect(faixaFiltros).toContain("Todas as fazendas");
+    expect(faixaFiltros).toContain("Todo o período");
+    expect(comprasPage).toContain('placeholder="Pesquisar"');
+    expect(comprasPage).toContain("FaixaFiltrosListaCv");
+    expect(faixaFiltros).toContain("Total do período");
+    expect(comprasPage).toContain("Identificação pendente");
+    expect(comprasPage).not.toContain("Mais filtros");
+    expect(comprasPage).not.toContain("Filtrar");
+    expect(comprasPage).not.toContain(">Limpar<");
     expect(comprasPage).toContain("Nova Compra");
+    expect(comprasPage).toContain("estiloTituloListaCv");
     expect(comprasPage).not.toContain("Gerenciar Fornecedores");
-    expect(comprasPage).toContain('label="Ver detalhes"');
-    expect(comprasPage).not.toContain("Recebimento");
+    expect(comprasPage).toContain("text-[#0E7490]");
+    expect(comprasPage).toContain("compraVendaCompraDetalhePath");
+    expect(comprasPage).not.toContain('label="Ver detalhes"');
+    expect(comprasPage).toContain("Identificar animais");
+    expect(comprasPage).not.toContain("Receber / Identificar");
     expect(comprasPage).not.toContain("useAt05Reader");
     expect(comprasPage).not.toContain("useTruTestBleReader");
-    expect(vendasPage).toContain("Buscar por comprador ou data");
-    expect(vendasPage).toContain("Mais filtros");
+    expect(vendasPage).toContain("FaixaFiltrosListaCv");
+    expect(vendasPage).toContain('placeholder="Pesquisar"');
+    expect(vendasPage).toContain("FaixaFiltrosListaCv");
+    expect(faixaFiltros).toContain("Total do período");
+    expect(vendasPage).not.toContain("Mais filtros");
+    expect(vendasPage).not.toContain(">Limpar<");
   });
 
   it("exportação sugere o nome com a fazenda, no padrão de Vendas", () => {
     expect(nomeArquivoExportComprasListagem("Fazenda J")).toBe("compras-fazenda-j");
     expect(nomeArquivoExportComprasListagem("Sítio São João")).toBe("compras-sitio-sao-joao");
     expect(nomeArquivoExportComprasListagem("")).toBe("compras");
-    expect(comprasPage).toContain("nomeArquivoExportComprasListagem");
-    expect(comprasPage).toContain("filename={exportFilenameBase}");
-    expect(comprasPage).toContain('tituloQuadro = fazendaSelecionadaNome ? `Compras — ${fazendaSelecionadaNome}` : "Compras"');
-    expect(comprasPage).toContain("{tituloQuadro}");
-    expect(comprasPage).toContain("title={tituloQuadro}");
-    expect(vendasPage).toContain("{tituloQuadro}");
-    expect(comprasPage).toContain("disabled={exportDisabled}");
-    expect(comprasPage).not.toContain('filename="compras"');
-    expect(vendasPage).toContain("filename={exportFilenameBase}");
-    expect(comprasPage).toContain("COMPRAS_LISTAGEM_EXPORT_HEADERS");
-    expect(comprasPage).toContain("linhasExportComprasListagem(ordenadas");
-    expect(comprasPage).toContain('spreadsheetSheetName="Compras"');
-    expect(comprasPage).toContain("spreadsheetReportTitle={() => exportTitleLine}");
-    expect(comprasPage).toContain("spreadsheetFooterRowCount={exportLinhas.length > 0 ? 1 : 0}");
-    expect(comprasPage).toContain("pdfShowRegistrosSubtitle={false}");
-    expect(comprasPage).toContain("pdfIncludeSpreadsheetTitle={false}");
-    expect(comprasPage).toContain('exportTitleLine = `${(fazendaSelecionadaNome || "").trim() || "Fazenda"} — Compras`');
+    expect(comprasPage).toContain(">Compras</h1>");
+    expect(vendasPage).toContain(">Vendas</h1>");
+    expect(comprasPage).not.toContain("ListExportButtons");
+    expect(vendasPage).not.toContain("ListExportButtons");
   });
 });
 
@@ -337,16 +333,12 @@ describe("comprasListagem — rodapé no padrão de Vendas", () => {
   };
   const daJ = [compraA, compraB, compraC];
 
-  it("1) a faixa de resumo aparece na Lista de Compras", () => {
+  it("1) a lista de Compras não mostra a faixa de totais no rodapé", () => {
     expect(comprasPage).toContain("totaisRodape");
-    expect(comprasPage).toContain("Compras:");
-    expect(comprasPage).toContain("Animais:");
-    expect(comprasPage).toContain("Peso:");
-    expect(comprasPage).toContain("Valor total");
-    expect(comprasPage).toContain("Canceladas não incluídas nos totais");
-    expect(comprasPage).toContain("bg-gray-50/60");
-    expect(comprasPage).toContain("flex flex-wrap items-center justify-between");
+    expect(comprasPage).not.toContain("Compras:");
+    expect(comprasPage).not.toContain("Canceladas não incluídas nos totais");
     expect(comprasPage).toContain("TableHorizontalScroll");
+    expect(comprasPage).toContain("TablePaginationFooter");
   });
 
   it("2) quantidade de Compras é o recorte efetivo, não a página", () => {
@@ -412,7 +404,7 @@ describe("comprasListagem — rodapé no padrão de Vendas", () => {
       peso: { kind: "known", value: 0 },
       valor: { kind: "known", value: 0 },
     });
-    expect(comprasPage).toContain("totaisRodape.excluidas > 0");
+    expect(comprasPage).not.toContain("totaisRodape.excluidas > 0");
   });
 
   it("8) filtros atualizam o resumo do conjunto filtrado", () => {
@@ -478,24 +470,30 @@ describe("comprasListagem — rodapé no padrão de Vendas", () => {
     expect(listagemServer).toContain(".select()");
   });
 
-  it("14) paginação continua no rodapé, abaixo da faixa", () => {
+  it("14) paginação continua no rodapé, sem a faixa de totais", () => {
     expect(comprasPage).toContain("TablePaginationFooter");
     expect(comprasPage).toContain('itemLabel="compras"');
-    expect(comprasPage.indexOf("Compras:")).toBeLessThan(comprasPage.indexOf("TablePaginationFooter"));
-    expect(comprasPage.indexOf("Canceladas não incluídas nos totais")).toBeLessThan(
-      comprasPage.lastIndexOf("TablePaginationFooter"),
-    );
+    expect(comprasPage).not.toContain("Compras:");
+    expect(comprasPage).not.toContain("Canceladas não incluídas nos totais");
   });
 
   it("15) ações existentes da listagem permanecem", () => {
-    expect(comprasPage).toContain('label="Ver detalhes"');
-    expect(comprasPage).toContain('label="Cancelar compra"');
+    expect(comprasPage).toContain("text-[#0E7490]");
+    expect(comprasPage).toContain("Cancelar compra");
+    expect(comprasPage).toContain("Editar");
+    expect(comprasPage).toContain("Identificar animais");
+    expect(comprasPage).toContain("Documentos");
+    expect(comprasPage).toContain("compraVendaCompraDocumentosPath");
+    expect(comprasPage).toContain("compraVendaCompraEditarPath");
+    expect(comprasPage).toContain("compraVendaCompraRecebimentoPath");
+    expect(comprasPage).toContain("compraTemIdentificacaoPendente");
     expect(comprasPage).toContain("compraVendaCompraDetalhePath");
+    expect(comprasPage).not.toContain('label="Ver detalhes"');
     expect(comprasPage).toContain("setCancelarId");
     expect(comprasPage).toContain("Nova Compra");
     expect(comprasPage).toContain("Valor Total");
     expect(comprasPage).toContain("Ações");
-    expect(comprasPage).not.toContain("Recebimento");
+    expect(comprasPage).not.toContain("Receber / Identificar");
   });
 
   it("coluna Data tem a mesma seta de ordenação de Vendas", () => {
@@ -544,7 +542,7 @@ describe("comprasListagem — colunas no padrão de Vendas", () => {
       "Peso",
       "R$/kg médio",
       "Valor Total",
-      "Status",
+      "Situação",
       "Ações",
     ]);
     let pos = -1;
@@ -555,6 +553,14 @@ describe("comprasListagem — colunas no padrão de Vendas", () => {
     }
     expect(vendasPage).toContain("Comprador");
     expect(vendasPage).toContain("R$/kg médio");
+    expect(comprasPage).toContain("mostrarColunaFazenda");
+    expect(comprasPage).toContain("whitespace-nowrap\">{c.fazendaNome");
+    expect(comprasPage).toContain('<col style={{ width: "200px" }} />');
+    expect(comprasPage).not.toContain("<col />");
+    expect(vendasPage).toContain("mostrarColunaFazenda");
+    expect(vendasPage).toContain("whitespace-nowrap\">{v.fazendaNome");
+    expect(vendasPage).toContain('<col style={{ width: "200px" }} />');
+    expect(vendasPage).not.toContain("<col />");
   });
 
   it("2) QTD não aparece mais como cabeçalho", () => {
@@ -647,18 +653,20 @@ describe("comprasListagem — colunas no padrão de Vendas", () => {
     expect(comprasPage).toContain("valorComercialCompraListagem");
   });
 
-  it("13) rodapé permanece no padrão anterior", () => {
+  it("13) o total do período permanece no topo, sem faixa no rodapé", () => {
     expect(comprasPage).toContain("totaisRodape");
-    expect(comprasPage).toContain("Compras:");
-    expect(comprasPage).toContain("Canceladas não incluídas nos totais");
+    expect(faixaFiltros).toContain("Total do período");
+    expect(comprasPage).not.toContain("Compras:");
+    expect(comprasPage).not.toContain("Canceladas não incluídas nos totais");
     expect(comprasPage).toContain("comprasParaTotaisRodape(filtradas");
   });
 
   it("14) filtros permanecem", () => {
     expect(comprasPage).toContain("filtrarComprasListagem");
     expect(comprasPage).toContain("Fornecedor");
-    expect(comprasPage).toContain("Data inicial");
-    expect(comprasPage).toContain("Filtrar");
+    expect(comprasPage).toContain("FaixaFiltrosListaCv");
+    expect(comprasPage).toContain("FaixaFiltrosListaCv");
+    expect(faixaFiltros).toContain("Total do período");
   });
 
   it("15) paginação permanece", () => {
@@ -673,9 +681,13 @@ describe("comprasListagem — colunas no padrão de Vendas", () => {
   });
 
   it("17) AÇÕES permanecem", () => {
-    expect(comprasPage).toContain('label="Ver detalhes"');
-    expect(comprasPage).toContain('label="Cancelar compra"');
-    expect(thead.indexOf("Ações")).toBeGreaterThan(thead.indexOf("Status"));
+    expect(comprasPage).toContain("MenuAcoesListaCv");
+    expect(comprasPage).toContain("Editar");
+    expect(comprasPage).toContain("Cancelar compra");
+    expect(comprasPage).toContain("Identificar animais");
+    expect(comprasPage).toContain("Documentos");
+    expect(comprasPage).not.toContain('label="Ver detalhes"');
+    expect(thead.indexOf("Ações")).toBeGreaterThan(thead.indexOf("Situação"));
   });
 });
 
@@ -700,7 +712,7 @@ describe("comprasListagem — Excel e PDF no padrão de Vendas", () => {
       "Peso",
       "R$/kg médio",
       "Valor Total",
-      "Status",
+      "Situação",
     ]);
     expect(semNbsp(linhaCelulasComprasListagem(cancelada))).toEqual([
       "19/09/2026",

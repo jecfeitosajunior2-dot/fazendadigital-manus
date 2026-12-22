@@ -13,6 +13,10 @@ vi.mock("./db", () => ({
   },
 }));
 
+vi.mock("./compraFinanceiro", () => ({
+  cancelarTituloCompraAnimaisNoTx: vi.fn(async () => undefined),
+}));
+
 import {
   MSG_COMPRA_CANCELAR_COM_ANIMAIS,
   MSG_COMPRA_CANCELAR_JA_CANCELADA,

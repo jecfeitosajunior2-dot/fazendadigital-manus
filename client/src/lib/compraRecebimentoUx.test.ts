@@ -69,14 +69,17 @@ describe("Recebimento manual da Compra — etapa 1", () => {
   });
 
   it("tela confirma contínuo, guarda memória operacional e não inventa peso", () => {
-    expect(page).toContain("Recebimento da Compra");
-    expect(page).toContain("Recebimento do animal");
+    expect(page).toContain("Identificação da Compra");
+    expect(page).toContain("Identificar animal");
     expect(page).toContain('titulo="Identificação"');
-    expect(page).toContain('titulo="Entrada"');
+    expect(page).not.toContain('titulo="Entrada"');
+    expect(page).not.toContain("Raça");
+    expect(page).not.toContain(">Lote<");
+    expect(page).not.toContain(">Pasto<");
     expect(page).toContain('id="recebimento-equipamentos"');
     expect(page.indexOf("Grupos da compra")).toBeLessThan(page.indexOf('id="recebimento-equipamentos"'));
-    expect(page.indexOf('id="recebimento-equipamentos"')).toBeLessThan(page.indexOf("Recebimento do animal"));
-    expect(page.indexOf("Recebimento do animal")).toBeLessThan(page.indexOf('id="recebimento-animais-recebidos"'));
+    expect(page.indexOf('id="recebimento-equipamentos"')).toBeLessThan(page.indexOf("Identificar animal"));
+    expect(page.indexOf("Identificar animal")).toBeLessThan(page.indexOf('id="recebimento-animais-recebidos"'));
     expect(page).toContain("grupos.find(g => g.pendentes > 0)");
     expect(page).toContain('variant="strip"');
     expect(page).toMatch(
@@ -97,10 +100,10 @@ describe("Recebimento manual da Compra — etapa 1", () => {
     expect(page).toContain("consumirPesoS3AposConfirmar");
     expect(page).toContain("readCurrentTruTestBleWeightKg");
     expect(page).not.toContain("aguardando_zero");
-    expect(page).toContain("Data do recebimento");
-    expect(page).toContain("Confirmar entrada e próximo");
-    expect(page).toContain("Último animal recebido");
-    expect(page).toContain("Animais recebidos");
+    expect(page).toContain("Data da identificação");
+    expect(page).toContain("Confirmar e próximo");
+    expect(page).toContain("Último animal identificado");
+    expect(page).toContain("Animais identificados");
     expect(page).toContain("listarRecebimentos");
     expect(page).toContain("recebimentosVisiveisNaSecao");
     expect(page).toContain('id="recebimento-animais-recebidos"');
@@ -122,7 +125,7 @@ describe("Recebimento manual da Compra — etapa 1", () => {
     expect(page).not.toContain("setGrupoId(null)");
     expect(page).not.toContain("setLoteId(\"\")");
     expect(page).not.toContain("setPastoId(\"\")");
-    expect(page).toContain("setRaca(\"\")");
+    expect(page).not.toContain("setRaca(\"\")");
     expect(page).not.toContain("setDataRecebimento(");
     expect(page).toContain("formatPesoRecebido(ultimo.pesoKg)");
     expect(page).toContain("rotuloUltimoAnimalRecebido");
@@ -130,7 +133,7 @@ describe("Recebimento manual da Compra — etapa 1", () => {
     expect(page).not.toContain("Brinco {ultimo.brinco}");
     expect(page).not.toContain("At05RecebimentoDiagCard");
     expect(page).not.toContain("At05PortaPickerDialog");
-    expect(detalhe).toContain("Receber / Identificar animais");
+    expect(detalhe).not.toContain("Receber / Identificar animais");
   });
 
   it("novos recebimentos gravam vínculo estrutural; manejo posterior não", () => {

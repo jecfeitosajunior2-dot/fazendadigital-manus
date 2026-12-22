@@ -27,7 +27,7 @@ export const CONDICAO_RECEBIMENTO_VENDA_OPCOES = [
 ] as const;
 
 export const MSG_VENDA_CONDICAO_PREPARACAO =
-  "As condições de recebimento ficam no rascunho. A geração do título em Contas a Receber ainda não está ligada nesta etapa.";
+  "Ao confirmar a venda, o valor entra automaticamente em Contas a Receber.";
 
 export const MSG_VENDA_DEFINIR_DEPOIS_ORIENTACAO =
   "O valor da venda será registrado em Contas a Receber, e os vencimentos poderão ser definidos posteriormente.";

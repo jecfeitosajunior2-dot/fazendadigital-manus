@@ -184,7 +184,7 @@ export const VENDAS_LISTAGEM_EXPORT_HEADERS = [
   "Peso",
   "R$/kg médio",
   "Valor Total",
-  "Status",
+  "Situação",
 ] as const;
 
 export const VENDAS_LISTAGEM_PDF_HEADERS = VENDAS_LISTAGEM_EXPORT_HEADERS;

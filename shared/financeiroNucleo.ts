@@ -38,6 +38,8 @@ export const FINANCEIRO_ORIGEM_MANUAL = "manual";
 export const FINANCEIRO_ORIGEM_ID_MANUAL_IDEMP = 1;
 export const TAMANHO_MAX_CHAVE_TITULO_MANUAL = 72;
 export const FINANCEIRO_ORIGEM_COMPRA_INSUMOS = "compra_insumos";
+/** Compra comercial de animais. Um título a pagar por compra. */
+export const FINANCEIRO_ORIGEM_COMPRA_ANIMAIS = "compra_animais";
 /** OS terceirizada. Ainda não emitida automaticamente (Fase 3B.1). */
 export const FINANCEIRO_ORIGEM_MANUTENCAO = "manutencao";
 /** Venda comercial de animais. Emissão automática ainda não ligada (Fase 3E.3). */

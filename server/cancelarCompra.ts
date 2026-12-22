@@ -21,6 +21,8 @@ import {
   type SessaoExecutorCompra,
 } from "./consultaCompraAutorizada";
 import { autorizarCompraNaTransacao } from "./consultaCompraDb";
+import { cancelarTituloCompraAnimaisNoTx } from "./compraFinanceiro";
+import type { FinanceiroDrizzleTx } from "./financeiroNucleo";
 
 export type CancelarCompraInput = {
   compraId: number;
@@ -98,6 +100,8 @@ export async function cancelarCompraComercial(
       if (vinculados.length > 0) {
         toTrpc(`${MSG_COMPRA_CANCELAR_COM_ANIMAIS} ${MSG_COMPRA_CANCELAR_COM_ANIMAIS_DETALHE}`);
       }
+
+      await cancelarTituloCompraAnimaisNoTx(tx as FinanceiroDrizzleTx, dono, compraId, motivo);
 
       const atualizada = await tx
         .update(compras)

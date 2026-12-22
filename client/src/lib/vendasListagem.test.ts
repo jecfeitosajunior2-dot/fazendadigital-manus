@@ -66,7 +66,7 @@ describe("vendasListagem", () => {
     expect(precoMedioKgVendaListagem({ ...vendaValidada, pesoTotal: null })).toBeNull();
   });
 
-  it("PDF da listagem segue a mesma sequência da tabela, incluindo R$/kg médio e Status", () => {
+  it("PDF da listagem segue a mesma sequência da tabela, incluindo R$/kg médio e Situação", () => {
     expect([...VENDAS_LISTAGEM_EXPORT_HEADERS]).toEqual([
       "Data",
       "Comprador",
@@ -74,7 +74,7 @@ describe("vendasListagem", () => {
       "Peso",
       "R$/kg médio",
       "Valor Total",
-      "Status",
+      "Situação",
     ]);
     const semNbsp = (linha: string[]) => linha.map(celula => celula.replace(/\u00a0/g, " "));
     expect(semNbsp(linhaPdfVendasListagem({ ...vendaValidada, quantidade: 2, status: "cancelado" }))).toEqual([
@@ -320,14 +320,14 @@ describe("vendasListagem", () => {
     });
   });
 
-  it("1) rodapé de Vendas apresenta Vendas: X no mesmo recorte de Animais/Peso/Valor", () => {
-    expect(vendasPage).toContain("Vendas:");
+  it("1) a lista de Vendas não mostra a faixa de totais no rodapé", () => {
+    expect(vendasPage).not.toContain("Vendas:");
     expect(vendasPage).toContain("parseRetornoCompraVendaVisaoGeral");
     expect(vendasPage).toContain('aria-label="Voltar"');
-    expect(vendasPage).toContain("totaisRodape.resumo.vendas");
-    expect(vendasPage.indexOf("Vendas:")).toBeLessThan(vendasPage.indexOf("Animais:"));
+    expect(vendasPage).toContain("totaisRodape.resumo.valor");
     expect(vendasPage).toContain("vendasParaTotaisRodape(filtradas");
     expect(vendasPage).toContain("resumirVendasListagem(linhas)");
+    expect(vendasPage).toContain("TablePaginationFooter");
   });
 
   it("2-4) a contagem usa o mesmo conjunto: concluída entra, cancelada sai no efetivo", () => {
@@ -341,9 +341,9 @@ describe("vendasListagem", () => {
     expect(resumo.valor).toEqual({ kind: "known", value: 4612.5 });
   });
 
-  it("5) aviso de canceladas permanece só no recorte efetivo", () => {
-    expect(vendasPage).toContain("Canceladas não incluídas nos totais");
-    expect(vendasPage).toContain('totaisRodape.modo === "efetivo" && totaisRodape.excluidas > 0');
+  it("5) aviso de canceladas não aparece mais no rodapé da lista", () => {
+    expect(vendasPage).not.toContain("Canceladas não incluídas nos totais");
+    expect(vendasPage).not.toContain('totaisRodape.modo === "efetivo" && totaisRodape.excluidas > 0');
   });
 
   it("6) filtro Cancelada resume o conjunto cancelado, inclusive Vendas: X", () => {
@@ -396,10 +396,10 @@ describe("vendasListagem", () => {
     expect(vendasPage).not.toContain("vendasParaTotaisRodape(pageItems");
   });
 
-  it("14) Compras permanece com Compras: X e não foi mexida nesta tarefa", () => {
-    expect(comprasPage).toContain("Compras:");
+  it("14) Compras também fica sem a faixa de totais no rodapé", () => {
+    expect(comprasPage).not.toContain("Compras:");
     expect(comprasPage).toContain("comprasParaTotaisRodape(filtradas");
     expect(comprasPage).not.toContain("totaisRodape.resumo.vendas");
-    expect(comprasPage.indexOf("Compras:")).toBeLessThan(comprasPage.indexOf("Animais:"));
+    expect(comprasPage).toContain("TablePaginationFooter");
   });
 });

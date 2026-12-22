@@ -260,7 +260,7 @@ import {
   excluirReproducaoAutorizada,
 } from "./editarReproducaoAutorizado";
 import { ioEditarReproducaoDrizzle } from "./editarReproducaoAutorizadoDb";
-import { confirmarCompraNaoIdentificados } from "./confirmarCompra";
+import { atualizarCompraNaoIdentificados, confirmarCompraNaoIdentificados } from "./confirmarCompra";
 import { getCompraDetalhe } from "./compraDetalhe";
 import { cancelarCompraComercial } from "./cancelarCompra";
 import { excluirCompraLegada, titularParaExcluirCompra } from "./excluirCompra";
@@ -285,6 +285,7 @@ import { comprasListInputSchema } from "./comprasListFiltro";
 import { createCancelarVendaFinanceiroService, vendaTemRecebimentoEfetivo } from "./cancelarVendaFinanceiro";
 import { createCancelarVendaFinanceiroMysqlStore } from "./cancelarVendaFinanceiroMysql";
 import { financeiroNucleoMysqlStore } from "./financeiroNucleo";
+import { lerTituloVendaAnimais } from "./compraFinanceiro";
 import { createConfirmarVendaFinanceiroMysqlStore } from "./confirmarVendaFinanceiroMysql";
 import { statusWhereVendasList, vendasListInputSchema } from "./vendasListFiltro";
 import { vendaDocumentosService } from "./vendaDocumentosDb";
@@ -8537,12 +8538,53 @@ const comprasRouter = router({
         sexo: z.string(),
         quantidade: z.number(),
         pesoTotal: z.number().nullable().optional(),
+        precoUnitario: z.number().positive().nullable().optional(),
       })),
+      condicao: z.enum(["a_vista", "a_prazo", "parcelado", "definir_depois"]).optional(),
+      parcelas: z.array(z.object({
+        numero: z.number(),
+        vencimento: z.string(),
+        valorOriginal: z.number(),
+      })).optional(),
     }))
     .mutation(async ({ ctx, input }) => confirmarCompraNaoIdentificados(ctx.user.id, input, {
       executorId: ctx.user.id,
       sessionVersionDaSessao: ctx.user.sessionVersion ?? null,
     })),
+  atualizarNaoIdentificados: protectedProcedure
+    .input(z.object({
+      id: z.number().int().positive(),
+      fazendaId: z.number(),
+      data: z.string(),
+      fornecedorId: z.number(),
+      referencia: z.string().optional(),
+      formaPrecificacao: z.enum(["kg", "cabeca"]),
+      precoUnitario: z.number(),
+      frete: z.number().nullable().optional(),
+      outrosCustos: z.number().nullable().optional(),
+      observacoes: z.string().optional(),
+      modoIdentificacao: z.literal("nao_identificados").optional(),
+      grupos: z.array(z.object({
+        categoria: z.string(),
+        sexo: z.string(),
+        quantidade: z.number(),
+        pesoTotal: z.number().nullable().optional(),
+        precoUnitario: z.number().positive().nullable().optional(),
+      })),
+      condicao: z.enum(["a_vista", "a_prazo", "parcelado", "definir_depois"]).optional(),
+      parcelas: z.array(z.object({
+        numero: z.number(),
+        vencimento: z.string(),
+        valorOriginal: z.number(),
+      })).optional(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const { id, ...dados } = input;
+      return atualizarCompraNaoIdentificados(ctx.user.id, id, dados, {
+        executorId: ctx.user.id,
+        sessionVersionDaSessao: ctx.user.sessionVersion ?? null,
+      });
+    }),
   documentosAnexar: protectedProcedure
     .input(
       z.object({
@@ -8780,7 +8822,8 @@ const vendasRouter = router({
       const temRecebimentoEfetivo = await financeiroNucleoMysqlStore.transaction(tx =>
         vendaTemRecebimentoEfetivo(tx, acesso.titularUserId, venda.id),
       );
-      return { ...venda, fazendaNome, itens, totais, temItens: itens.length > 0, documentos, temRecebimentoEfetivo };
+      const financeiro = await lerTituloVendaAnimais(acesso.titularUserId, venda.id);
+      return { ...venda, fazendaNome, itens, totais, temItens: itens.length > 0, documentos, temRecebimentoEfetivo, financeiro };
       } catch (error) {
         if (error instanceof TRPCError) throw error;
         if (isDatabaseUnavailable(error)) recusarVendaSemMysql();
